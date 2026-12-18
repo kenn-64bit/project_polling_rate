@@ -1,0 +1,70 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scenes/ui/debug_overlay.gd" id="1_dbg"]
+
+[node name="DebugOverlay" type="CanvasLayer"]
+layer = 10
+script = ExtResource("1_dbg")
+
+[node name="Panel" type="PanelContainer" parent="."]
+offset_left = 12.0
+offset_top = 98.0
+offset_right = 240.0
+offset_bottom = 290.0
+mouse_filter = 2
+
+[node name="Margin" type="MarginContainer" parent="Panel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 8
+
+[node name="Lines" type="VBoxContainer" parent="Panel/Margin"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="Title" type="Label" parent="Panel/Margin/Lines"]
+layout_mode = 2
+text = "RUNE RECOGNIZER (F3 hides)"
+
+[node name="Rune" type="Label" parent="Panel/Margin/Lines"]
+layout_mode = 2
+text = "Rune: -"
+
+[node name="Confidence" type="Label" parent="Panel/Margin/Lines"]
+layout_mode = 2
+text = "Confidence: -"
+
+[node name="Time" type="Label" parent="Panel/Margin/Lines"]
+layout_mode = 2
+text = "Recognition: - ms"
+
+[node name="Points" type="Label" parent="Panel/Margin/Lines"]
+layout_mode = 2
+text = "Points: -"
+
+[node name="Ranking" type="Label" parent="Panel/Margin/Lines"]
+layout_mode = 2
+text = "Top: -"
+
+[node name="Timing" type="Label" parent="Panel/Margin/Lines"]
+layout_mode = 2
+text = "Strokes: -"
+
+[node name="Recorder" type="HBoxContainer" parent="Panel/Margin/Lines"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Record" type="CheckButton" parent="Panel/Margin/Lines/Recorder"]
+layout_mode = 2
+text = "REC"
+
+[node name="RunePicker" type="OptionButton" parent="Panel/Margin/Lines/Recorder"]
+layout_mode = 2
+
+[node name="Count" type="Label" parent="Panel/Margin/Lines/Recorder"]
+layout_mode = 2
+text = "0 saved"

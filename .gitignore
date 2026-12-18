@@ -1,0 +1,50 @@
+# Godot 4 cache (regenerated on import)
+.godot/
+
+# Build output
+/build/
+/android/
+*.apk
+*.aab
+*.idsig
+
+# Signing keys and secrets: never commit
+*.keystore
+*.jks
+export_credentials.cfg
+.env
+.env.*
+
+# Local dev notes (kept in the root, not published)
+/LAN_HOTSPOT_1V1_IMPLEMENTATION.md
+/PUBLISHING.md
+/RUNE_RECOGNITION.md
+/SFX_INTEGRATION_PLAN.md
+/TESTING_ON_DEVICE.md
+
+# Local design references, screenshots and debug videos
+/docs/
+/design/
+
+# Raw SFX sources (the processed files in assets/audio/ are committed)
+/raw_audio/
+
+# My recorded rune strokes (tests that use them skip when missing)
+/tests/fixtures/gesture_samples/
+
+# Python
+.venv/
+__pycache__/
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Editor / OS leftovers
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~
+
+# Note: *.uid and *.import files are NOT ignored; Godot needs them committed.

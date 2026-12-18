@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="SpellData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"fire"
+display_name = "Fire"
+rune = &"fire"
+kind = 0
+damage = 8.0
+speed = 7.0
+instability_cost = 30.0
+channel_time = 0.5
+color = Color(0.902, 0.224, 0.275, 1)
+description = "Fast fireball. Applies Burn (damage over time)."
+applies_burn = true

@@ -1,0 +1,77 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="Project Polling Rate"
+config/description="Offline-first 1v1 static wizard duel. Draw runes to cast."
+config/quit_on_go_back=false
+config/version="0.10.3"
+run/main_scene="res://scenes/main/home_screen.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+config/icon="res://assets/polling-rate-icon-v7/icon7-512.png"
+
+[autoload]
+
+CrashLog="*res://autoload/CrashLog.gd"
+EventBus="*res://autoload/EventBus.gd"
+SaveManager="*res://autoload/SaveManager.gd"
+GameState="*res://autoload/GameState.gd"
+AudioManager="*res://autoload/AudioManager.gd"
+LanSession="*res://autoload/LanSession.gd"
+PS1Settings="*res://ps1/scripts/ps1_settings.gd"
+ScrollTransition="*res://ps1/scripts/scroll_transition.gd"
+
+[debug]
+
+file_logging/enable_file_logging=true
+gdscript/warnings/untyped_declaration=2
+
+[display]
+
+window/size/viewport_width=720
+window/size/viewport_height=1280
+window/size/window_width_override=450
+window/size/window_height_override=800
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=1
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+lights_and_shadows/directional_shadow/size.mobile=1024
+anti_aliasing/quality/msaa_3d=0
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.270588, 0.4, 0.258824, 1)
+anti_aliasing/quality/screen_space_aa=0
+anti_aliasing/quality/use_taa=false
+textures/canvas_textures/default_texture_filter=0
+
+[gui]
+
+theme/custom_font="res://assets/fonts/Inter.woff2"
+
+[shader_globals]
+
+ps1_snap={"type": "float", "value": 1.0}
+ps1_affine={"type": "float", "value": 1.0}
+ps1_dither={"type": "float", "value": 1.0}
+ps1_snap_res={"type": "vec2", "value": Vector2(240, 533)}
+ps1_fog_color={"type": "vec3", "value": Vector3(0.27, 0.4, 0.26)}
+ps1_fog_near={"type": "float", "value": 26.0}
+ps1_fog_far={"type": "float", "value": 62.0}
+ps1_linear_out={"type": "float", "value": 0.0}
+ps1_point_scale={"type": "float", "value": 450.0}

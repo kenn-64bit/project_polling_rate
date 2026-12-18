@@ -1,0 +1,38 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scenes/arena/arena.gd" id="1_arena"]
+[ext_resource type="PackedScene" path="res://scenes/arena/wizard.tscn" id="2_wizard"]
+[ext_resource type="Script" path="res://ps1/scripts/ps1_camera.gd" id="3_ps1cam"]
+
+[node name="ArenaFrame" type="SubViewportContainer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+stretch = true
+script = ExtResource("1_arena")
+
+[node name="Viewport" type="SubViewport" parent="."]
+handle_input_locally = false
+msaa_3d = 0
+size = Vector2i(720, 766)
+render_target_update_mode = 4
+
+[node name="World" type="Node3D" parent="Viewport"]
+
+[node name="Environment" type="WorldEnvironment" parent="Viewport/World"]
+
+[node name="Sun" type="DirectionalLight3D" parent="Viewport/World"]
+
+[node name="Camera" type="Camera3D" parent="Viewport/World"]
+script = ExtResource("3_ps1cam")
+
+[node name="OpponentWizard" parent="Viewport/World" instance=ExtResource("2_wizard")]
+robe_color = Color(0.839, 0.271, 0.31, 1)
+idle_period = 2.1
+
+[node name="PlayerWizard" parent="Viewport/World" instance=ExtResource("2_wizard")]
+robe_color = Color(0.227, 0.455, 0.839, 1)
+idle_period = 1.8

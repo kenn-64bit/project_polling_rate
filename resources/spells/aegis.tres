@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="SpellData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"aegis"
+display_name = "Aegis"
+rune = &"aegis"
+kind = 2
+damage = 0.0
+speed = 0.0
+instability_cost = 27.0
+channel_time = 0.15
+color = Color(0.090, 0.702, 0.659, 1)
+description = "Brief barrier that blocks 70%. Raised just before impact: Perfect Parry."
+barrier_time = 1.0
+block_ratio = 0.7

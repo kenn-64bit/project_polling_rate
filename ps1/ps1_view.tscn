@@ -1,0 +1,53 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://ps1/scripts/ps1_view.gd" id="1_view"]
+[ext_resource type="Script" path="res://ps1/scripts/ps1_camera.gd" id="2_cam"]
+[ext_resource type="Shader" path="res://ps1/shaders/ps1_sunrays.gdshader" id="3_rays"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_rays"]
+shader = ExtResource("3_rays")
+
+[node name="PS1View" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_view")
+
+[node name="World3D" type="SubViewport" parent="."]
+msaa_3d = 0
+screen_space_aa = 0
+size = Vector2i(240, 533)
+render_target_update_mode = 4
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="World3D"]
+
+[node name="Camera3D" type="Camera3D" parent="World3D"]
+current = true
+script = ExtResource("2_cam")
+
+[node name="Overlay3D" type="CanvasLayer" parent="World3D"]
+
+[node name="SunRays" type="ColorRect" parent="World3D/Overlay3D"]
+visible = false
+material = SubResource("ShaderMaterial_rays")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Present" type="TextureRect" parent="."]
+texture_filter = 1
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+expand_mode = 1

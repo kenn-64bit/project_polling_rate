@@ -1,0 +1,56 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scenes/main/duel_screen.gd" id="1_duel"]
+[ext_resource type="PackedScene" path="res://scenes/arena/arena.tscn" id="2_arena"]
+[ext_resource type="Script" path="res://scenes/ui/hud/duel_hud.gd" id="3_hud"]
+[ext_resource type="PackedScene" path="res://scenes/ui/debug_overlay.tscn" id="6_dbg"]
+[ext_resource type="PackedScene" path="res://scenes/ui/pause_menu.tscn" id="8_pause"]
+[ext_resource type="PackedScene" path="res://scenes/ui/result_overlay.tscn" id="9_result"]
+
+[node name="DuelScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_duel")
+
+[node name="ArenaFrame" parent="." instance=ExtResource("2_arena")]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="DuelHud" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_hud")
+
+[node name="Banner" type="Label" parent="."]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 300.0
+offset_bottom = 400.0
+grow_horizontal = 2
+mouse_filter = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="DebugOverlay" parent="." instance=ExtResource("6_dbg")]
+
+[node name="Overlays" type="CanvasLayer" parent="."]
+layer = 20
+
+[node name="ResultOverlay" parent="Overlays" instance=ExtResource("9_result")]
+
+[node name="PauseMenu" parent="Overlays" instance=ExtResource("8_pause")]

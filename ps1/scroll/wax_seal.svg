@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="240" height="240"><defs>
+   <radialGradient id="wx" cx="42%" cy="38%" r="65%"><stop offset="0" stop-color="#d8493a"/><stop offset=".6" stop-color="#b3302a"/><stop offset="1" stop-color="#7c1a15"/></radialGradient>
+   <radialGradient id="wi" cx="58%" cy="62%" r="60%"><stop offset="0" stop-color="#c23a30"/><stop offset="1" stop-color="#93231d"/></radialGradient>
+   <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7a1612"/><stop offset=".5" stop-color="#a42a22"/><stop offset="1" stop-color="#f08a72"/></linearGradient>
+  </defs>
+   <path id="blob" fill="url(#wx)" d="M113.8 55.8Q114.8 60.0 113.6 64.2Q112.4 68.3 111.1 72.2Q109.8 76.2 108.6 80.2Q107.4 84.2 104.4 87.1Q101.5 90.1 98.0 92.3Q94.6 94.6 91.7 97.1Q88.8 99.6 86.0 102.5Q83.2 105.4 80.1 108.9Q77.0 112.3 72.9 114.1Q68.9 116.0 64.4 114.0Q60.0 112.1 56.0 111.5Q51.9 110.9 48.2 109.3Q44.5 107.7 40.6 106.7Q36.7 105.7 33.4 103.4Q30.0 101.2 27.2 98.5Q24.3 95.7 20.8 93.4Q17.2 91.1 13.3 88.4Q9.5 85.7 7.9 81.6Q6.3 77.5 8.1 72.7Q10.0 67.9 10.9 64.0Q11.8 60.0 10.8 56.0Q9.8 52.0 10.4 48.1Q11.0 44.1 12.5 40.3Q14.0 36.5 16.2 33.2Q18.5 29.9 20.5 26.2Q22.5 22.5 25.0 18.9Q27.5 15.2 31.9 14.3Q36.3 13.4 40.6 13.6Q45.0 13.8 48.8 13.5Q52.6 13.2 56.3 11.4Q60.0 9.7 64.1 8.8Q68.2 7.9 72.4 8.4Q76.6 8.9 80.3 10.8Q84.1 12.7 87.7 14.9Q91.2 17.0 94.7 19.4Q98.2 21.8 99.7 26.0Q101.1 30.1 101.7 34.3Q102.2 38.5 104.1 41.8Q106.1 45.0 109.4 48.3Q112.7 51.6 113.8 55.8Z"/>
+   <circle cx="60" cy="60" r="35" fill="url(#wi)" stroke="url(#rim)" stroke-width="3.2"/>
+   <g transform="translate(60 61)">
+    <g fill="#6e1410" transform="translate(-.9 -.9)"><path d="M-2-27 L15 9 L-17 9 Z"/><ellipse cx="-1" cy="11" rx="22" ry="5"/><path d="M15-24 l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>
+    <g fill="#e06a55" transform="translate(.9 .9)"><path d="M-2-27 L15 9 L-17 9 Z"/><ellipse cx="-1" cy="11" rx="22" ry="5"/><path d="M15-24 l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>
+    <g fill="#bb342b"><path d="M-2-27 L15 9 L-17 9 Z"/><ellipse cx="-1" cy="11" rx="22" ry="5"/><path d="M15-24 l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>
+    <path d="M-12 5 Q-1 9 10 5" stroke="#8a1c16" stroke-width="2" fill="none"/>
+   </g>
+   <ellipse cx="40" cy="30" rx="13" ry="6" fill="#fff" opacity=".18" transform="rotate(-30 40 30)"/>
+  </svg>

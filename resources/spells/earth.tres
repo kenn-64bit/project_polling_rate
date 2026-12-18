@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="SpellData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"earth"
+display_name = "Earth"
+rune = &"earth"
+kind = 0
+damage = 12.0
+speed = 4.0
+instability_cost = 45.0
+channel_time = 0.7
+color = Color(0.165, 0.616, 0.361, 1)
+description = "Heavy boulder. Breaks shields and Staggers. Shatters Burned targets (+8)."
+breaks_shields = true
+stagger_time = 0.5
+interrupts = true

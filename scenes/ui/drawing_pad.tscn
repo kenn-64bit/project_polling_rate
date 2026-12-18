@@ -1,0 +1,41 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scenes/ui/drawing_pad.gd" id="1_pad"]
+
+[node name="DrawingPad" type="Control"]
+clip_contents = true
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_pad")
+
+[node name="Surface" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Hint" type="Label" parent="Surface"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+text = "Draw a rune
+^   @   Z   X   O"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="TipSparkles" type="CPUParticles2D" parent="Surface"]
+emitting = false
+
+[node name="Burst" type="CPUParticles2D" parent="Surface"]
+emitting = false
+one_shot = true

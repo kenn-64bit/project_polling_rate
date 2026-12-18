@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="SpellData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"water"
+display_name = "Water"
+rune = &"water"
+kind = 0
+damage = 6.0
+speed = 6.0
+instability_cost = 27.0
+channel_time = 0.55
+color = Color(0.184, 0.435, 0.859, 1)
+description = "Piercing splash. Applies Soaked (slower channels). Wins clashes without losing power."
+applies_soaked = true
+pierces = true

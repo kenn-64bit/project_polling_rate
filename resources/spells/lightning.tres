@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="SpellData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"lightning"
+display_name = "Lightning"
+rune = &"lightning"
+kind = 1
+damage = 5.0
+speed = 0.0
+instability_cost = 33.0
+channel_time = 1.2
+color = Color(0.949, 0.698, 0.000, 1)
+description = "Instant arc. Interrupts channels. Conducts on Soaked targets (+40%)."
+interrupts = true

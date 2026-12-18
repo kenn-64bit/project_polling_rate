@@ -1,0 +1,17 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scenes/arena/wizard.gd" id="1_wizard"]
+
+[node name="Wizard" type="Node3D"]
+script = ExtResource("1_wizard")
+
+[node name="Body" type="Node3D" parent="."]
+
+[node name="Glyph" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.3, 0)
+pixel_size = 0.008
+billboard = 1
+no_depth_test = true
+text = "?"
+font_size = 96
+outline_size = 24
