@@ -1,77 +1,84 @@
-# Polling Rate
+<p align="center">
+  <img src="assets/readme/banner.png" alt="Polling Rate — A Cozy Wizard Duel" width="100%" />
+</p>
 
-An offline 1v1 wizard duel for Android, built in Godot 4.3 (GDScript). You cast
-spells by drawing runes with your finger. Both wizards stand still, so duels are
-won by drawing speed, spell choice and timing.
+<p align="center">
+  <img src="assets/polling-rate-icon-v7/icon7-192.png" alt="Polling Rate App Icon" width="112" />
+</p>
 
-- **Solo vs AI** with three difficulty levels: Apprentice, Adept and Archmage.
-- **Local 1v1** between two phones over a mobile hotspot or shared Wi-Fi. No internet needed.
-- **Retro PS1 look**, adjustable in Settings.
+<h1 align="center">Polling Rate</h1>
 
-## Runes
+<p align="center">
+  <strong>A cozy, offline-first 1v1 wizard duel for Android — built in Godot 4.6.</strong><br />
+  Draw single-stroke runes with your finger, weave elemental combos, and outpace your rival in a retro PS1 world.
+</p>
 
-Draw each rune anywhere on the arena in one stroke.
+<p align="center">
+  <img src="https://img.shields.io/badge/Godot-4.6-478cbf?style=flat-square&logo=godotengine&logoColor=white" alt="Godot 4.6" />
+  <img src="https://img.shields.io/badge/Platform-Android-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android" />
+  <img src="https://img.shields.io/badge/Gesture_Tracking-1D--CNN-8b5cf6?style=flat-square" alt="1D-CNN Gesture Tracking" />
+  <img src="https://img.shields.io/badge/Visuals-Retro_PS1-d97706?style=flat-square" alt="Retro PS1" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" /></a>
+</p>
 
-| Rune | Shape | Effect |
-| --- | --- | --- |
-| Fire | `^` | Fast fireball that burns |
-| Water | `@` (spiral) | Soaks the rival and slows their casting |
-| Lightning | `Z` | Quick strike, stronger on a soaked rival |
-| Earth | `∞` | Heavy boulder that breaks shields |
-| Aegis | `O` | Short shield; time it well for a perfect parry |
+---
 
-Every cast adds instability, and casting while overloaded backfires. Repeating the
-same rune makes it weaker, so mix your spells.
+## About the Game
 
-## Run it
+In **Polling Rate**, both wizards stand their ground. There is no movement stick and no button mashing — duels are won entirely through **drawing speed, spell choice, elemental synergy, and timing**.
 
-Open the folder in Godot 4.3, or use the command line:
+- **Solo vs AI** — Sharpen your casting against three distinct difficulty tiers: **Apprentice**, **Adept**, and **Archmage**.
+- **Local 1v1** — Challenge a friend face-to-face over a mobile hotspot or shared Wi-Fi. Completely offline, with no servers or internet required.
+- **Grimoire Practice** — Test your strokes freely on the practice pad before stepping into a duel.
 
-```bash
-godot --headless --path . --import   # first time only
-godot --path .
-```
+---
 
-On desktop, the mouse works as a finger.
+## The Five Runes
 
-Newer Godot versions may rewrite `project.godot` and add `.uid` files when they
-open the project.
+Every spell is cast by sketching a **single continuous stroke** anywhere on the arena. Recognition triggers the instant your finger lifts.
 
-## Run the tests
+| Rune | Stroke | Role & Effect |
+| :--- | :---: | :--- |
+| **Fire** | **^** | A fast fireball that scorches and burns the rival |
+| **Water** | **@** | A spiral wave that soaks the rival and slows their casting |
+| **Lightning** | **Z** | A snappy strike that deals bonus damage against a soaked rival |
+| **Earth** | **∞** | A heavy boulder built to shatter enemy shields |
+| **Aegis** | **O** | A brief protective barrier — time it right for a **perfect parry** |
 
-Each test in `tests/` is a standalone script. Exit code 0 means it passed.
+### Duel Rhythm
 
-```bash
-godot --headless --path . -s res://tests/test_combat_rules.gd
-```
+- **Instability & Overload** — Every cast builds magical instability. Pushing your luck while overloaded causes your spell to backfire.
+- **Spell Variety** — Repeating the same rune weakens its impact, rewarding creative spell sequences and counter-play.
 
-## Build for Android
+---
 
-Install the Android export templates and set the Java and Android SDK paths in the
-Godot editor settings. Then:
+## 1D-CNN Gesture Tracking
 
-```bash
-mkdir -p build
-godot --headless --path . --export-debug "Android" build/project-polling-rate-debug.apk
-```
+Runes are recognized entirely **on-device** by a lightweight **1D Convolutional Neural Network (1D-CNN)** built specifically for fast finger strokes:
 
-The `Android Release` preset reads its signing key from these environment variables:
-`GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDROID_KEYSTORE_RELEASE_USER` and
-`GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`. Never commit the key.
+- **Raw Touch Capture** — Unaccumulated touch sampling preserves sharp corners and rapid flicks, even during frantic exchanges.
+- **Instant & Offline** — With roughly 4.2k parameters running natively inside Godot, each stroke is classified in **under 1 millisecond** with zero network latency or external plugins.
+- **Smart Fizzle Gating** — Each stroke is resampled, normalized for scale while preserving aspect ratio, and scored across all five runes plus a dedicated *noise* class. Ambiguous scribbles or low-confidence strokes fizzle cleanly instead of casting the wrong spell.
 
-## Project layout
+---
 
-| Folder | Contents |
-| --- | --- |
-| `autoload/` | Global singletons: events, saves, audio, LAN session |
-| `scripts/` | Combat rules, AI, rune recognizer, networking, UI helpers |
-| `scenes/` | Screens, arena and HUD |
-| `ps1/` | Retro maps, shaders, page transition and map baking tools |
-| `resources/`, `assets/` | Spell data, audio, fonts, icons and the trained rune model |
-| `ml_training/` | PyTorch training for the rune recognizer ([guide](ml_training/README.md)) |
-| `tests/`, `tools/` | Headless tests and audio tools |
+## Retro PS1 Visuals
+
+Polling Rate pairs cozy fantasy charm with an authentic **PlayStation 1 rendering pipeline** crafted in Godot 4.6:
+
+- **Signature PS1 Artifacts** — Low-resolution 3D viewport scaling, clip-space vertex snapping (*polygon wobble*), affine texture warping, 15-bit color quantization with 4×4 Bayer dithering, and atmospheric distance fog.
+- **Living Environments** — Swaying foliage, flowing water, warm volumetric sunbeams, and pixelated scroll page transitions across handcrafted arenas including **The Lakeside**, **Jungle Clearing**, and **Town Square**.
+- **Customizable in Settings** — Choose between **Low**, **Medium**, and **High** presets (with automatic device detection) and toggle individual retro effects—world, wizards, spells, wobble, warp, dithering, and fog—to dial in your favorite look.
+
+---
 
 ## Credits
 
-- Music: "Sand Castles" by The Green Orbs
-- Fonts: Fredoka and Inter
+- **Music** — *"Sand Castles"* by The Green Orbs
+- **Fonts** — Fredoka and Inter
+
+---
+
+## License
+
+This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
