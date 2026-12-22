@@ -83,7 +83,7 @@ const BUTTON_RADIUS: float = 16.0
 ## The solid "press" shadow under every button.
 const BUTTON_SHADOW: float = 5.0
 const MIN_TOUCH: float = 44.0
-const PANEL_PAD: Vector4 = Vector4(20.0, 18.0, 22.0, 18.0) # top, right, bottom, left
+const PANEL_PAD: Vector4 = Vector4(20.0, 18.0, 22.0, 18.0)  # top, right, bottom, left
 const TITLE_FONT: float = 43.0
 const RIBBON_FONT: float = 15.0
 const MENU_BUTTON_FONT: float = 20.0
@@ -194,7 +194,12 @@ const TRAIL_GLOW: Color = Color("#5fb8ff")
 ## Stroke colour setting (ProfileData.stroke_color): the six glow colours;
 ## the core is the glow lightened toward white.
 const STROKE_COLORS: Array[Color] = [
-	Color("#5fb8ff"), Color("#a77bff"), Color("#ffc94a"), Color("#4fe0a6"), Color("#ff7eb6"), Color("#f4f4f4"),
+	Color("#5fb8ff"),
+	Color("#a77bff"),
+	Color("#ffc94a"),
+	Color("#4fe0a6"),
+	Color("#ff7eb6"),
+	Color("#f4f4f4"),
 ]
 const STROKE_COLOR_NAMES: Array[String] = ["Sky", "Violet", "Gold", "Mint", "Pink", "White"]
 
@@ -211,13 +216,25 @@ const TRAIL_CORE_WIDTH: float = 4.0
 const TRAIL_GLOW_WIDTH: float = 14.0
 const TRAIL_TIP: float = 7.0
 const HELPER_FONT: float = 13.0
-const GHOST_ALPHA: float = 0.4
-const GHOST_TIME: float = 0.7
+const GHOST_ALPHA: float = 0.28
+const GHOST_TIME: float = 0.4
+## The cast glyph popup has one size (pt), whatever the player's stroke box was.
+const GHOST_SIZE: float = 64.0
+
+## Floating combat text (Label3D): smaller and softer than before.
+const FLOAT_SCALE: float = 0.7
+const FLOAT_FONT_SIZE: int = 44
+const FLOAT_OUTLINE_SIZE: int = 7
+
+## Centre-screen phase banner (DUEL! / OVERDRIVE ...).
+const PHASE_BANNER_FONT: int = 40
+const PHASE_BANNER_OUTLINE: int = 8
+const PHASE_BANNER_OUTLINE_COLOR: Color = Color(0.12, 0.09, 0.08, 0.6)
 
 # --- Cast banner -----------------------------------------------------------------------
-const CAST_FONT: float = 22.0
+const CAST_FONT: float = 18.0
 const CAST_TEXT: Color = Color("#d6ecff")
-const CAST_BG: Color = Color(12.0 / 255.0, 40.0 / 255.0, 80.0 / 255.0, 0.85)
+const CAST_BG: Color = Color(12.0 / 255.0, 40.0 / 255.0, 80.0 / 255.0, 0.7)
 const CAST_PAD: Vector2 = Vector2(20.0, 8.0)
 const CAST_Y: float = 401.0
 const CAST_HOLD: float = 1.0
@@ -225,7 +242,7 @@ const CAST_TRACKING: float = 0.06
 const YOU_TRACKING: float = 0.08
 const RIVAL_TRACKING: float = 0.04
 ## Short status messages (Staggered, Backfire...) use the same pill.
-const WARN_BG: Color = Color(80.0 / 255.0, 20.0 / 255.0, 12.0 / 255.0, 0.85)
+const WARN_BG: Color = Color(80.0 / 255.0, 20.0 / 255.0, 12.0 / 255.0, 0.7)
 
 # --- Hurt / incoming ---------------------------------------------------------------------
 const VIGNETTE: Color = Color(220.0 / 255.0, 60.0 / 255.0, 30.0 / 255.0, 0.55)
@@ -408,6 +425,7 @@ static func face(emote: StringName) -> Texture2D:
 
 # --- Drawing helpers (shared by the custom-drawn components) -------------------------
 
+
 ## Dashed polyline along a closed or open path.
 static func draw_dashed(canvas: CanvasItem, points: PackedVector2Array, color: Color, width: float, dash: float, gap: float, closed: bool = true) -> void:
 	var n: int = points.size()
@@ -437,8 +455,8 @@ static func rounded_rect_points(r: Rect2, radius: float, arc_steps: int = 6) -> 
 	var pts := PackedVector2Array()
 	var rad: float = minf(radius, minf(r.size.x, r.size.y) * 0.5)
 	var corners: Array[Vector2] = [
-		r.position + Vector2(rad, rad), Vector2(r.end.x - rad, r.position.y + rad),
-		r.end - Vector2(rad, rad), Vector2(r.position.x + rad, r.end.y - rad)]
+		r.position + Vector2(rad, rad), Vector2(r.end.x - rad, r.position.y + rad), r.end - Vector2(rad, rad), Vector2(r.position.x + rad, r.end.y - rad)
+	]
 	var starts: Array[float] = [PI, -PI * 0.5, 0.0, PI * 0.5]
 	for c: int in 4:
 		for k: int in arc_steps + 1:
@@ -460,8 +478,18 @@ static func draw_round_rect(canvas: CanvasItem, r: Rect2, color: Color, radius: 
 
 
 ## Text with its top-left at `pos`, vertically centred in `line_height`.
-static func draw_text(canvas: CanvasItem, font: Font, pos: Vector2, text: String, size: int, color: Color,
-		width: float = -1.0, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, outline: int = 0, outline_color: Color = Color.BLACK) -> void:
+static func draw_text(
+	canvas: CanvasItem,
+	font: Font,
+	pos: Vector2,
+	text: String,
+	size: int,
+	color: Color,
+	width: float = -1.0,
+	align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT,
+	outline: int = 0,
+	outline_color: Color = Color.BLACK
+) -> void:
 	var ascent: float = font.get_ascent(size)
 	var baseline := Vector2(pos.x, pos.y + ascent)
 	if outline > 0:

@@ -1,0 +1,49 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "title": "agent eval task",
+ "type": "object",
+ "required": [
+  "id",
+  "title",
+  "status",
+  "start_commit",
+  "prompt",
+  "hidden_test",
+  "time_limit_s"
+ ],
+ "properties": {
+  "id": {
+   "type": "string"
+  },
+  "title": {
+   "type": "string"
+  },
+  "status": {
+   "enum": [
+    "draft",
+    "ready"
+   ]
+  },
+  "start_commit": {
+   "type": [
+    "string",
+    "null"
+   ],
+   "description": "commit before the fix; null while draft"
+  },
+  "prompt": {
+   "type": "string"
+  },
+  "hidden_test": {
+   "type": "string",
+   "description": "a headless Godot SceneTree test, never shown to the agent"
+  },
+  "time_limit_s": {
+   "type": "integer",
+   "minimum": 60
+  },
+  "source": {
+   "type": "string"
+  }
+ }
+}

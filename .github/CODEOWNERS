@@ -1,0 +1,12 @@
+# Protected paths (tools/verify/config.json "protected_paths"): a code owner must review changes here.
+/specs/ @kenn-64bit
+/evals/ @kenn-64bit
+/tools/verify/ @kenn-64bit
+/.claude/settings.json @kenn-64bit
+/.codex/ @kenn-64bit
+/.cursor/hooks.json @kenn-64bit
+/.gemini/settings.json @kenn-64bit
+/.github/hooks/ @kenn-64bit
+/.github/workflows/verify.yml @kenn-64bit
+/.githooks/ @kenn-64bit
+/CODEOWNERS @kenn-64bit

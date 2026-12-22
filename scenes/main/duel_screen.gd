@@ -16,6 +16,7 @@ extends Control
 const HOME_SCENE: String = "res://scenes/main/home_screen.tscn"
 const DEBUG_PANEL_INSET: float = 8.0
 const RESULT_DELAY: float = 1.6
+const HUD_FADE: float = 0.25
 
 @onready var _debug_overlay: CanvasLayer = $DebugOverlay
 @onready var _debug_panel: Control = $DebugOverlay/Panel
@@ -176,8 +177,7 @@ func _notification(what: int) -> void:
 		_on_back_requested()
 		return
 	# Phone call, app switch: pause the duel instead of losing it.
-	var backgrounded: bool = what == NOTIFICATION_APPLICATION_PAUSED \
-		or (what == NOTIFICATION_APPLICATION_FOCUS_OUT and OS.has_feature("mobile"))
+	var backgrounded: bool = what == NOTIFICATION_APPLICATION_PAUSED or (what == NOTIFICATION_APPLICATION_FOCUS_OUT and OS.has_feature("mobile"))
 	# LAN: never pause (the rival plays on); a long absence times out on ENet.
 	if backgrounded and not GameState.is_lan():
 		if is_node_ready() and _match_started() and not _match_over():
@@ -200,10 +200,11 @@ func _on_back_requested() -> void:
 
 # --- Banner -----------------------------------------------------------------------------
 
+
 func _style_banner() -> void:
-	_banner.add_theme_font_size_override("font_size", 54)
-	_banner.add_theme_color_override("font_outline_color", Palette.UI_DARK)
-	_banner.add_theme_constant_override("outline_size", 14)
+	_banner.add_theme_font_size_override("font_size", HudTheme.PHASE_BANNER_FONT)
+	_banner.add_theme_color_override("font_outline_color", HudTheme.PHASE_BANNER_OUTLINE_COLOR)
+	_banner.add_theme_constant_override("outline_size", HudTheme.PHASE_BANNER_OUTLINE)
 	_banner.modulate.a = 0.0
 
 
@@ -240,6 +241,7 @@ func _on_phase_changed(phase: int) -> void:
 
 # --- Cast feedback ----------------------------------------------------------------------
 
+
 func _on_cast_rejected(side: int, reason: StringName) -> void:
 	if not _is_local_human(side):
 		return
@@ -262,6 +264,7 @@ func _is_local_human(side: int) -> bool:
 
 # --- Pause and match end ---------------------------------------------------------------
 
+
 func _open_pause() -> void:
 	if get_tree().paused or _pause_menu.visible or _result_overlay.visible or _match_over():
 		return
@@ -273,7 +276,7 @@ func _open_pause() -> void:
 
 
 func _close_pause() -> void:
-	SaveManager.save() # volume / haptics changed in the pause menu
+	SaveManager.save()  # volume / haptics changed in the pause menu
 	AudioManager.apply_volumes()
 	_pause_menu.visible = false
 	get_tree().paused = false
@@ -286,7 +289,7 @@ func _restart() -> void:
 		_request_lan_rematch()
 		return
 	get_tree().paused = false
-	get_tree().reload_current_scene()
+	ScrollTransition.reload(ScrollTransition.duel_title())
 
 
 ## LAN: leaving mid-match forfeits; the session closes and Home is Solo again.
@@ -302,6 +305,7 @@ func _go_home() -> void:
 
 
 # --- LAN rematch / rival leaving ---------------------------------------------------------
+
 
 ## Both players must press Rematch; then the host starts a fresh duel for both.
 func _request_lan_rematch() -> void:
@@ -322,13 +326,13 @@ func _on_rival_rematch() -> void:
 func _try_start_rematch() -> void:
 	if GameState.match_mode == GameState.MatchMode.LAN_HOST and _rematch_local and _rematch_remote:
 		LanSession.send_reliable([LanProtocol.Msg.DUEL_START, _overtime_setting()])
-		get_tree().reload_current_scene()
+		ScrollTransition.reload(ScrollTransition.duel_title(), true)
 
 
 ## Client: the host starts the rematch.
 func _on_lan_packet(_peer_id: int, msg: Array) -> void:
 	if GameState.match_mode == GameState.MatchMode.LAN_CLIENT and int(msg[0]) == LanProtocol.Msg.DUEL_START:
-		get_tree().reload_current_scene()
+		ScrollTransition.reload(ScrollTransition.duel_title(), true)
 
 
 func _on_lan_peer_left(_peer_id: int) -> void:
@@ -356,7 +360,13 @@ func _on_match_finished(result: MatchTimer.Result) -> void:
 		return
 	get_tree().paused = false
 	_pause_menu.visible = false
-	# Design 09 / 10: only the dimmed arena behind the card.
+	# Design 09 / 10: only the dimmed arena behind the card. The HUD fades out first, then the
+	# card slides in, instead of the HUD vanishing in one frame.
+	var fade := create_tween()
+	fade.tween_property(_hud, "modulate:a", 0.0, HUD_FADE)
+	await fade.finished
+	if not is_inside_tree():
+		return
 	_hud.visible = false
 	_result_overlay.show_result(result, stats)
 	if GameState.is_lan() and not LanSession.is_connected_to_peer():
@@ -364,6 +374,7 @@ func _on_match_finished(result: MatchTimer.Result) -> void:
 
 
 # --- HUD preview (debug) ----------------------------------------------------------------
+
 
 ## Debug builds (F4): shows the next HUD state; returns its name.
 func preview_next_state() -> String:

@@ -33,27 +33,33 @@ func _run() -> void:
 	_check_jingles()
 	gs.set("debug_player_ai_tier", -1)
 	gs.set("ai_tier", 0)
-	await _case("rival KO", "VICTORY", func(duel: Node) -> void:
-		(gs.call("wizard", 1) as WizardState).take_damage(999.0))
-	await _case("player KO", "DEFEAT", func(duel: Node) -> void:
-		(gs.call("wizard", 0) as WizardState).take_damage(999.0))
-	await _case("time-out with HP lead", "VICTORY", func(duel: Node) -> void:
-		(gs.call("wizard", 1) as WizardState).take_damage(10.0)
-		var timer: Node = duel.get("controller").get("timer")
-		timer.set("seconds_left", 0.05))
+	await _case("rival KO", "VICTORY", func(duel: Node) -> void: (gs.call("wizard", 1) as WizardState).take_damage(999.0))
+	await _case("player KO", "DEFEAT", func(duel: Node) -> void: (gs.call("wizard", 0) as WizardState).take_damage(999.0))
+	await _case(
+		"time-out with HP lead",
+		"VICTORY",
+		func(duel: Node) -> void:
+			(gs.call("wizard", 1) as WizardState).take_damage(10.0)
+			var timer: Node = duel.get("controller").get("timer")
+			timer.set("seconds_left", 0.05)
+	)
 	# Burn takes the player's last HP on the same frame their Lightning channel
 	# completes: the dead wizard must not release it (it would KO the rival too
 	# and turn a defeat into a Draw).
-	await _case("burn KO before release", "DEFEAT", func(duel: Node) -> void:
-		for ai: Node in duel.get("ais"):
-			ai.set_process(false)
-		var player: WizardState = gs.call("wizard", 0)
-		var rival: WizardState = gs.call("wizard", 1)
-		rival.set_hp(1.0)
-		player.set_hp(0.01)
-		player.add_status(WizardState.BURNED, 3.0)
-		var channels: Array = duel.get("controller").get("_channels")
-		channels[0] = {"spell": SpellRegistry.for_rune(&"lightning"), "left": 0.0, "power": 1.0, "speed": 1.0})
+	await _case(
+		"burn KO before release",
+		"DEFEAT",
+		func(duel: Node) -> void:
+			for ai: Node in duel.get("ais"):
+				ai.set_process(false)
+			var player: WizardState = gs.call("wizard", 0)
+			var rival: WizardState = gs.call("wizard", 1)
+			rival.set_hp(1.0)
+			player.set_hp(0.01)
+			player.add_status(WizardState.BURNED, 3.0)
+			var channels: Array = duel.get("controller").get("_channels")
+			channels[0] = {"spell": SpellRegistry.for_rune(&"lightning"), "left": 0.0, "power": 1.0, "speed": 1.0}
+	)
 	if not (gs.call("wizard", 1) as WizardState).is_alive():
 		_fail("burn KO before release: the burned-out wizard's Lightning still hit the rival")
 
@@ -90,12 +96,25 @@ func _case(label: String, expected_title: String, end_match: Callable) -> void:
 	var title_label: Label = overlay.get("_title")
 	if title_label:
 		title = title_label.text
-	print("[test_match_end] %s: over=%s overlay visible=%s title=%s paused=%s" % [
-		label, controller.call("is_over"), overlay.visible, title, paused])
+	print("[test_match_end] %s: over=%s overlay visible=%s title=%s paused=%s" % [label, controller.call("is_over"), overlay.visible, title, paused])
 	if not overlay.visible:
 		_fail("%s: the result overlay did not appear" % label)
 	elif not title.begins_with(expected_title):
 		_fail("%s: title %s, expected %s" % [label, title, expected_title])
+	# The card shows the star goals, not the old spells-used stats board.
+	if overlay.get("_table") != null or overlay.get("_goals") == null:
+		_fail("%s: the result card still has the stats table or lacks the star goals" % label)
+	elif (overlay.call("goal_rows") as Array).size() != 3:
+		_fail("%s: the result card should list 3 star goals" % label)
+	var lit: int = 0
+	for star: Object in overlay.get("_stars"):
+		lit += 1 if bool(star.get("lit")) else 0
+	var won: bool = title.begins_with("VICTORY")
+	var goals_met: int = 0
+	for g: Dictionary in overlay.call("goal_rows"):
+		goals_met += 1 if bool(g["met"]) else 0
+	if lit != goals_met or (not won and lit != 0) or (won and lit < 1):
+		_fail("%s: %d lit stars vs %d goals met (title %s)" % [label, lit, goals_met, title])
 	var pad: Node = duel.find_child("StrokeLayer", true, false)
 	if pad == null or bool(pad.call("is_enabled")):
 		_fail("%s: the stroke layer still takes input after the match" % label)

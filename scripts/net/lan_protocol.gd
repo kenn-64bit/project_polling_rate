@@ -17,17 +17,37 @@ extends RefCounted
 
 const DEFAULT_PORT: int = 42420
 const DISCOVERY_PORT: int = 42421
-const PROTOCOL_VERSION: int = 1
+const PROTOCOL_VERSION: int = 2
 const DISCOVERY_MAGIC: String = "PPR_LAN"
 const CHANNEL_RELIABLE: int = 0
 const CHANNEL_SNAPSHOT: int = 1
 
 enum Msg {
-	HELLO, WELCOME, REJECT, DUEL_START, COUNTDOWN, CAST_REQ, CAST_REJECTED,
-	CHANNEL_START, CHANNEL_INT, SPELL_CAST, PROJ_SPAWN, PROJ_POWER, PROJ_POP,
-	PROJ_CLASH, HIT_EVENT, BACKFIRE, BURN_TICK, PHASE_CHANGE, FINAL_TICK,
-	MATCH_END, EMOTE, REMATCH_READY, FORFEIT, SNAPSHOT,
-	MAP_SELECT, # appended (PS1 look): older builds have no schema for it and drop it in decode()
+	HELLO,
+	WELCOME,
+	REJECT,
+	DUEL_START,
+	COUNTDOWN,
+	CAST_REQ,
+	CAST_REJECTED,
+	CHANNEL_START,
+	CHANNEL_INT,
+	SPELL_CAST,
+	PROJ_SPAWN,
+	PROJ_POWER,
+	PROJ_POP,
+	PROJ_CLASH,
+	HIT_EVENT,
+	BACKFIRE,
+	BURN_TICK,
+	PHASE_CHANGE,
+	FINAL_TICK,
+	MATCH_END,
+	EMOTE,
+	REMATCH_READY,
+	FORFEIT,
+	SNAPSHOT,
+	MAP_SELECT,  # appended (PS1 look): older builds have no schema for it and drop it in decode()
 }
 
 ## Field types after the Msg id, per message (TYPE_FLOAT also accepts ints).
@@ -46,8 +66,8 @@ const SCHEMAS: Dictionary = {
 	Msg.PROJ_POWER: [TYPE_INT, TYPE_FLOAT],
 	Msg.PROJ_POP: [TYPE_INT, TYPE_VECTOR3, TYPE_COLOR, TYPE_INT],
 	Msg.PROJ_CLASH: [TYPE_INT, TYPE_VECTOR3, TYPE_COLOR],
-	## target, damage, reaction, spell id, perfect parry, blocked, shield broken, reactions
-	Msg.HIT_EVENT: [TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_STRING, TYPE_BOOL, TYPE_BOOL, TYPE_BOOL, TYPE_ARRAY],
+	## target, damage, reaction, spell id, perfect parry, blocked, shield broken, reactions, utility kept
+	Msg.HIT_EVENT: [TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_STRING, TYPE_BOOL, TYPE_BOOL, TYPE_BOOL, TYPE_ARRAY, TYPE_BOOL],
 	Msg.BACKFIRE: [TYPE_INT],
 	Msg.BURN_TICK: [TYPE_INT, TYPE_FLOAT],
 	Msg.PHASE_CHANGE: [TYPE_INT, TYPE_FLOAT],
@@ -69,7 +89,7 @@ const SCHEMAS: Dictionary = {
 ## out-of-range value from a buggy or spoofed peer must never get through.
 const SIDE: Array[int] = [0, 1]
 const WINNER: Array[int] = [-1, 1]
-const PHASE: Array[int] = [0, 5] # MatchTimer.Phase.PRE_MATCH .. ENDED
+const PHASE: Array[int] = [0, 5]  # MatchTimer.Phase.PRE_MATCH .. ENDED
 const RANGES: Dictionary = {
 	Msg.CAST_REJECTED: {1: SIDE},
 	Msg.CHANNEL_START: {1: SIDE},
@@ -144,12 +164,23 @@ static func flip_stats(stats: Array) -> Array:
 
 # --- Discovery (JSON over UDP) ---------------------------------------------------
 
+
 static func beacon(host_name: String, port: int, overtime_any: bool) -> PackedByteArray:
-	return JSON.stringify({
-		"magic": DISCOVERY_MAGIC, "type": "beacon", "proto": PROTOCOL_VERSION, "port": port,
-		"name": host_name.left(24), "version": str(ProjectSettings.get_setting("application/config/version", "")),
-		"overtime_any": overtime_any,
-	}).to_utf8_buffer()
+	return (
+		JSON
+		. stringify(
+			{
+				"magic": DISCOVERY_MAGIC,
+				"type": "beacon",
+				"proto": PROTOCOL_VERSION,
+				"port": port,
+				"name": host_name.left(24),
+				"version": str(ProjectSettings.get_setting("application/config/version", "")),
+				"overtime_any": overtime_any,
+			}
+		)
+		. to_utf8_buffer()
+	)
 
 
 static func probe() -> PackedByteArray:

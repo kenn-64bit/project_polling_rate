@@ -13,7 +13,13 @@ const HAPTIC_PARRY: int = 60
 const BURN_TEXT_STEP: float = 2.0
 
 
+static func _ok(arena: Arena) -> bool:
+	return arena != null and is_instance_valid(arena) and arena.is_inside_tree()
+
+
 static func channel_started(arena: Arena, side: int, spell: SpellData, channel_s: float, echo_mult: float, unstable: bool, human: bool) -> void:
+	if not _ok(arena) or spell == null or arena.wizard(side) == null:
+		return
 	arena.wizard(side).start_channel(spell, channel_s)
 	if spell.kind == SpellData.Kind.INSTANT:
 		arena.lightning_cloud(side, channel_s)
@@ -25,6 +31,8 @@ static func channel_started(arena: Arena, side: int, spell: SpellData, channel_s
 
 ## Channel finished: the cast animation, and the arc for an instant spell.
 static func released(arena: Arena, side: int, spell: SpellData) -> void:
+	if not _ok(arena) or spell == null or arena.wizard(side) == null:
+		return
 	var view: Wizard = arena.wizard(side)
 	view.end_channel()
 	view.cast_spell(spell)
@@ -33,6 +41,8 @@ static func released(arena: Arena, side: int, spell: SpellData) -> void:
 
 
 static func backfired(arena: Arena, side: int, human: bool) -> void:
+	if not _ok(arena) or arena.wizard(side) == null:
+		return
 	arena.wizard(side).backfire(CombatRules.BACKFIRE_STAGGER)
 	arena.float_text(side, "BACKFIRE -%d" % int(CombatRules.BACKFIRE_SELF_DAMAGE), Palette.STABILITY_OVERLOAD, true)
 	if human:
@@ -40,13 +50,28 @@ static func backfired(arena: Arena, side: int, human: bool) -> void:
 
 
 static func burn_tick(arena: Arena, side: int) -> void:
-	arena.float_text(side, "-%d" % int(BURN_TEXT_STEP), Palette.status_color(WizardState.BURNED))
+	if _ok(arena):
+		arena.float_text(side, "-%d" % int(BURN_TEXT_STEP), Palette.status_color(WizardState.BURNED), false, &"burn")
 
 
 ## A resolved hit on `target` (see CombatRules.HitResult).
-static func hit(arena: Arena, target: int, spell: SpellData, damage: float, perfect_parry: bool, blocked: bool,
-		shield_broken: bool, reactions: Array[StringName], human: bool) -> void:
+static func hit(
+	arena: Arena,
+	target: int,
+	spell: SpellData,
+	damage: float,
+	perfect_parry: bool,
+	blocked: bool,
+	shield_broken: bool,
+	reactions: Array[StringName],
+	human: bool,
+	utility: bool = true
+) -> void:
+	if not _ok(arena) or spell == null:
+		return
 	var tv: Wizard = arena.wizard(target)
+	if tv == null:
+		return
 	var at: Vector3 = tv.chest_position()
 	if perfect_parry:
 		tv.barrier_ping(true)
@@ -66,7 +91,7 @@ static func hit(arena: Arena, target: int, spell: SpellData, damage: float, perf
 		tv.hit_flash(spell.color.lightened(0.5))
 		# On-hit effect per element (SpellFx.impact: flash, ring, sparks, smoke + extras).
 		arena.impact(at, spell.color, spell.id, clampf(damage / 18.0, 0.6, 1.2))
-		arena.float_text(target, "-%d" % maxi(1, roundi(damage)), Palette.DAMAGE_TEXT, damage >= 15.0)
+		arena.float_text(target, "-%d" % maxi(1, roundi(damage)), Palette.DAMAGE_TEXT, damage >= 15.0, &"damage")
 		if human:
 			Haptics.vibrate(HAPTIC_HIT)
 	for rx: StringName in reactions:
@@ -74,15 +99,17 @@ static func hit(arena: Arena, target: int, spell: SpellData, damage: float, perf
 			arena.float_text(target, "CONDUCT!", Palette.LIGHTNING, true)
 		elif rx == CombatRules.REACTION_SHATTER:
 			arena.float_text(target, "SHATTER!", Palette.EARTH.lightened(0.3), true)
-	if not (blocked or perfect_parry) and spell.stagger_time > 0.0:
+	if not (blocked or perfect_parry) and utility and spell.stagger_time > 0.0:
 		tv.stagger(spell.stagger_time)
 
 
 static func clash(arena: Arena, mid: Vector3, color: Color) -> void:
+	if not _ok(arena):
+		return
 	arena.impact(mid, color, &"clash", 1.0)
 
 
 static func match_over(arena: Arena, winner: int) -> void:
-	if winner >= 0:
+	if _ok(arena) and winner >= 0 and winner <= 1:
 		arena.wizard(winner).celebrate()
 		arena.wizard(1 - winner).knock_out()

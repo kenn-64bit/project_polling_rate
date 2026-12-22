@@ -18,9 +18,8 @@ func _ready() -> void:
 	apply_frame_cap()
 
 
-## 60 fps until PS1Settings applies its preset's cap (the Graphics setting owns the frame rate;
-## the old Battery saver switch was removed, profile.battery_saver is kept but ignored).
-## Never uncapped (hot, drains weak phones).
+## 60 fps until PS1Settings applies its tier's cap (the device tier owns the frame rate; there
+## is no battery-saver setting). Never uncapped (hot, drains weak phones).
 func apply_frame_cap() -> void:
 	var ps1: Node = get_node_or_null("/root/PS1Settings")
 	if ps1:
@@ -37,15 +36,49 @@ func load_profile() -> void:
 		d = _read_json(TEMP_PATH)
 	if d is Dictionary:
 		profile = ProfileData.from_dict(d)
-		# Upgrading from an older build whose profile.json had no low_graphics key.
-		if not d.has("low_graphics") and OS.has_feature("mobile"):
-			profile.low_graphics = detect_low_end()
+		if not d.has("arena_map"):
+			_migrate_arena_map()
 		return
 	if FileAccess.file_exists(PROFILE_PATH):
 		push_warning("SaveManager: %s unreadable, starting a fresh profile" % PROFILE_PATH)
-	elif OS.has_feature("mobile"):
-		# First boot: pick the graphics level for this phone (changeable in Settings).
-		profile.low_graphics = detect_low_end()
+
+
+## Profile v1 kept the arena pick in user://ps1_settings.cfg: read it once.
+func _migrate_arena_map() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://ps1_settings.cfg") == OK:
+		var m: String = str(cfg.get_value("ps1", "arena_map", profile.arena_map))
+		if ProfileData.ARENA_MAPS.has(m):
+			profile.arena_map = m
+
+
+## The one way to change a saved setting: validates, applies, saves and announces it.
+## Booleans, stepped levels (see ProfileData.LEVEL_SETTINGS), the stroke colour, the arena map
+## and the last AI tier. Returns false for an unknown key or an out-of-range value.
+func set_setting(key: String, value: Variant) -> bool:
+	if not ProfileData.SETTING_KEYS.has(key):
+		return false
+	var current: Variant = profile.get(key)
+	if typeof(value) != typeof(current):
+		return false
+	var v: Variant = value
+	if ProfileData.LEVEL_SETTINGS.has(key):
+		var count: int = (ProfileData.LEVEL_SETTINGS[key][1] as Array).size()
+		v = clampi(int(value), 0, count - 1)
+	elif key == "arena_map":
+		if not ProfileData.ARENA_MAPS.has(str(value)):
+			return false
+	elif key == "stroke_color":
+		v = clampi(int(value), 0, HudTheme.STROKE_COLORS.size() - 1)
+	elif key == "last_ai_tier":
+		v = clampi(int(value), 0, ProfileData.AI_TIERS - 1)
+	profile.set(key, v)
+	save()
+	var audio: Node = get_node_or_null("/root/AudioManager")
+	if audio and key.ends_with("_level"):
+		audio.call("apply_volumes")
+	EventBus.settings_changed.emit(key)
+	return true
 
 
 const LOW_END_RAM: int = 4 * 1024 * 1024 * 1024
@@ -116,14 +149,20 @@ func record_lan_match(result: MatchTimer.Result, player_stats: Dictionary) -> vo
 	else:
 		p.lan_losses += 1
 		outcome = "loss"
-	p.history.push_front({
-		"tier": -1,
-		"mode": "lan",
-		"outcome": outcome,
-		"reason": String(result.reason),
-		"duration": snappedf(result.duration, 0.1),
-		"unix_time": int(Time.get_unix_time_from_system()),
-	})
+	(
+		p
+		. history
+		. push_front(
+			{
+				"tier": -1,
+				"mode": "lan",
+				"outcome": outcome,
+				"reason": String(result.reason),
+				"duration": snappedf(result.duration, 0.1),
+				"unix_time": int(Time.get_unix_time_from_system()),
+			}
+		)
+	)
 	while p.history.size() > ProfileData.HISTORY_LIMIT:
 		p.history.pop_back()
 	save()
@@ -146,13 +185,19 @@ func record_match(tier: int, result: MatchTimer.Result, player_stats: Dictionary
 	else:
 		p.ai_losses[tier] += 1
 		outcome = "loss"
-	p.history.push_front({
-		"tier": tier,
-		"outcome": outcome,
-		"reason": String(result.reason),
-		"duration": snappedf(result.duration, 0.1),
-		"unix_time": int(Time.get_unix_time_from_system()),
-	})
+	(
+		p
+		. history
+		. push_front(
+			{
+				"tier": tier,
+				"outcome": outcome,
+				"reason": String(result.reason),
+				"duration": snappedf(result.duration, 0.1),
+				"unix_time": int(Time.get_unix_time_from_system()),
+			}
+		)
+	)
 	while p.history.size() > ProfileData.HISTORY_LIMIT:
 		p.history.pop_back()
 	save()

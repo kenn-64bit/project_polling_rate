@@ -1,0 +1,6 @@
+line-length = 120
+target-version = "py312"
+extend-exclude = [".venv-verify", ".verify", ".godot"]
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "PERF", "RUF"]

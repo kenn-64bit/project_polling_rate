@@ -12,11 +12,12 @@ extends Node
 ##
 ## Tiers:
 ## * Apprentice: random runes, slow, careless with stability, rarely defends.
-## * Adept: picks the best spell, avoids Echo Decay, keeps stability under the
+## * Adept: picks good spells, rotates instead of repeating, keeps stability under the
 ##   Red Zone, blocks heavy attacks half the time.
 ## * Archmage: models the player's habits, sets up reactions (Soaked -> Lightning,
-##   Burned -> Earth), times Aegis for Perfect Parries on telegraphed attacks,
-##   counters projectiles with the right element, and presses in Overdrive.
+##   Burned -> Earth), keeps high spell variety, times Aegis for Perfect Parries on
+##   telegraphed attacks, counters projectiles with the right element, and presses in
+##   Overdrive. Spell choice itself lives in AiPolicy (pure, simulated in tests).
 ##
 ## Emotes: now and then it reacts with a face (EventBus.emote_sent): laugh when
 ## its foe backfires, wow when the foe perfect-parries it, angry after a big
@@ -55,6 +56,8 @@ var _clock: float = 0.0
 ## How often the opponent cast each rune (Archmage habit model).
 var _enemy_counts: Dictionary = {}
 var _last_emote_at: float = -INF
+## Apprentice habit: the rune it likes best this match (it repeats it more often).
+var _favourite: StringName = &""
 
 
 func setup(p_controller: DuelController, p_side: int, p_tier: int, seed_value: int = 0) -> void:
@@ -66,6 +69,7 @@ func setup(p_controller: DuelController, p_side: int, p_tier: int, seed_value: i
 	else:
 		_rng.randomize()
 	_think_left = _rng.randf_range(0.6, 1.2)
+	_favourite = AiPolicy.ATTACK_RUNES[_rng.randi_range(0, AiPolicy.ATTACK_RUNES.size() - 1)]
 	EventBus.spell_channel_started.connect(_on_channel_started)
 	EventBus.projectile_launched.connect(_on_projectile_launched)
 	EventBus.channel_interrupted.connect(_on_channel_interrupted)
@@ -135,6 +139,7 @@ func _think_time() -> float:
 
 # --- Offense ---------------------------------------------------------------------------
 
+
 func _choose_attack() -> SpellData:
 	var me: WizardState = controller.wizards[side]
 	var foe: WizardState = controller.wizards[1 - side]
@@ -143,51 +148,13 @@ func _choose_attack() -> SpellData:
 	if aggressive:
 		limit += 12.0
 	if me.stability.value >= limit:
-		return null # wait for the meter to cool
+		return null  # wait for the meter to cool
 
-	var options: Array[SpellData] = []
-	for rune: StringName in [RuneTemplates.FIRE, RuneTemplates.WATER, RuneTemplates.LIGHTNING, RuneTemplates.EARTH]:
-		options.append(SpellRegistry.for_rune(rune))
-
-	if tier == GameState.AiTier.APPRENTICE:
-		return options[_rng.randi_range(0, options.size() - 1)]
-
-	var best: SpellData = null
-	var best_score: float = -INF
-	for s: SpellData in options:
-		var score: float = _score(s, me, foe)
-		if score > best_score:
-			best_score = score
-			best = s
-	return best
-
-
-func _score(s: SpellData, me: WizardState, foe: WizardState) -> float:
-	var echo: float = me.echo.multiplier_for(s.id)
-	var dmg: float = s.damage * echo
-	if s.rune == RuneTemplates.LIGHTNING and foe.has_status(WizardState.SOAKED):
-		dmg *= CombatRules.CONDUCT_MULT
-	if s.rune == RuneTemplates.EARTH and foe.has_status(WizardState.BURNED):
-		dmg += CombatRules.SHATTER_BONUS
-	if foe.has_barrier() and not s.breaks_shields:
-		dmg *= 0.3
-	var score: float = dmg / (s.instability_cost * 0.5 + 6.0)
-	# Do not cast into the Red Zone if it can be helped.
-	if me.stability.value + s.instability_cost >= StabilitySystem.UNSTABLE_AT + 10.0:
-		score -= 1.0
-	if tier == GameState.AiTier.ARCHMAGE:
-		# Set up reactions.
-		if s.applies_soaked and not foe.has_status(WizardState.SOAKED):
-			score += 0.25
-		if s.applies_burn and not foe.has_status(WizardState.BURNED):
-			score += 0.15
-		# Punish the player's favorite defence: shield breakers vs Aegis users.
-		if s.breaks_shields and int(_enemy_counts.get(RuneTemplates.AEGIS, 0)) >= 3:
-			score += 0.3
-	return score + _rng.randf_range(0.0, 0.15)
+	return AiPolicy.choose(tier, me, foe, _rng, _favourite, int(_enemy_counts.get(RuneTemplates.AEGIS, 0)))
 
 
 # --- Defence (reacts to visible telegraphs only) ----------------------------------------
+
 
 func _on_channel_started(caster: int, spell: SpellData, channel_seconds: float) -> void:
 	if caster == side or controller == null or controller.is_over():
@@ -242,7 +209,7 @@ func _plan_defense(spell: SpellData, impact_in: float) -> void:
 	var needed: float = _draw_seconds(spell) + CombatRules.channel_time(spell, me.has_status(WizardState.SOAKED))
 	var wait: float = impact_in - PARRY_LEAD - needed
 	if tier != GameState.AiTier.ARCHMAGE:
-		wait = minf(wait, 0.0) # lower tiers just raise it right away
+		wait = minf(wait, 0.0)  # lower tiers just raise it right away
 	if wait <= 0.0:
 		if _drawing == null or not _drawing.is_attack() or tier == GameState.AiTier.ARCHMAGE:
 			_drawing = spell
@@ -253,6 +220,7 @@ func _plan_defense(spell: SpellData, impact_in: float) -> void:
 
 
 # --- Emotes ------------------------------------------------------------------------------
+
 
 ## Sends `emote` if the cooldown allowed it and the dice agree (always = skip
 ## the dice, for the match result).

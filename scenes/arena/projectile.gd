@@ -26,6 +26,8 @@ const LOW_PARTICLES: float = 0.35
 
 var owner_side: int = 0
 var spell: SpellData
+## False when Echo Decay stripped the spell's on-hit utility (stagger, statuses...).
+var utility: bool = true
 ## Current damage (shrinks after a lost clash share).
 var power: float = 0.0
 var speed: float = 6.0
@@ -104,9 +106,11 @@ func pop() -> void:
 	for e: CPUParticles3D in _extra:
 		e.emitting = false
 	if is_inside_tree():
-		get_tree().create_timer(FREE_DELAY, false).timeout.connect(queue_free)
+		var life := create_tween()
+		life.tween_interval(FREE_DELAY)
+		life.tween_callback(queue_free)
 	else:
-		queue_free() # already detached (audit #11)
+		queue_free()  # already detached (audit #11)
 
 
 func _set_path(from: Vector3, to: Vector3) -> void:
@@ -124,7 +128,7 @@ func _physics_process(delta: float) -> void:
 	if _visual:
 		match spell.id:
 			&"earth":
-				_visual.rotate_object_local(Vector3.RIGHT, delta * 7.0) # the clump tumbles as one
+				_visual.rotate_object_local(Vector3.RIGHT, delta * 7.0)  # the clump tumbles as one
 			&"water":
 				_update_beam()
 			&"fire":
@@ -179,10 +183,12 @@ func _build_visual() -> void:
 				tail.material_override = Shapes3D.unshaded(Color("ff8a2a", 0.9) if k.z == 0.0 else Color("ffd35a"))
 				tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				_visual.add_child(tail)
-			_trail = _emitter(60, 0.55, radius * 0.8, Vector3(0.0, 1.0, 0.0), 0.5,
-				[Color(1.0, 0.95, 0.55, 1.0), Color(1.0, 0.45, 0.1, 0.9), Color(0.45, 0.3, 0.25, 0.0)])
-			var sparks: CPUParticles3D = _emitter(60, 1.0, radius * 0.7, Vector3(0.0, -2.2, 0.0), 0.24,
-				[Color(1.0, 1.0, 0.8, 1.0), Color(1.0, 0.7, 0.2, 1.0), Color(1.0, 0.3, 0.05, 0.0)])
+			_trail = _emitter(
+				60, 0.55, radius * 0.8, Vector3(0.0, 1.0, 0.0), 0.5, [Color(1.0, 0.95, 0.55, 1.0), Color(1.0, 0.45, 0.1, 0.9), Color(0.45, 0.3, 0.25, 0.0)]
+			)
+			var sparks: CPUParticles3D = _emitter(
+				60, 1.0, radius * 0.7, Vector3(0.0, -2.2, 0.0), 0.24, [Color(1.0, 1.0, 0.8, 1.0), Color(1.0, 0.7, 0.2, 1.0), Color(1.0, 0.3, 0.05, 0.0)]
+			)
 			sparks.initial_velocity_min = 1.0 * SpellFx.SCALE
 			sparks.initial_velocity_max = 2.4 * SpellFx.SCALE
 			sparks.direction = Vector3.UP
@@ -214,8 +220,9 @@ func _build_visual() -> void:
 			_visual.add_child(foam)
 			_visual.add_child(SpellFx.glow(Color(0.5, 0.8, 1.0, 0.8), radius * 4.0))
 			_build_beam(radius * SpellFx.SCALE)
-			_trail = _emitter(120, 0.6, radius * 0.9, Vector3(0.0, -2.0, 0.0), 0.36,
-				[Color(0.95, 0.99, 1.0, 0.95), Color(0.45, 0.75, 1.0, 0.85), Color(0.3, 0.55, 0.95, 0.0)])
+			_trail = _emitter(
+				120, 0.6, radius * 0.9, Vector3(0.0, -2.0, 0.0), 0.36, [Color(0.95, 0.99, 1.0, 0.95), Color(0.45, 0.75, 1.0, 0.85), Color(0.3, 0.55, 0.95, 0.0)]
+			)
 		&"earth":
 			# One big boulder of square / rectangular chunks jammed together
 			# (SpellFx.chunk_cluster), tumbling as one, with a dust trail.
@@ -223,12 +230,10 @@ func _build_visual() -> void:
 			var boulder: Node3D = SpellFx.chunk_cluster(1.1)
 			_visual.add_child(boulder)
 			_rocks.append(boulder)
-			_trail = _emitter(30, 0.8, radius * 0.9, Vector3(0.0, 0.15, 0.0), 0.5,
-				[Color(0.8, 0.7, 0.55, 0.75), Color(0.6, 0.52, 0.42, 0.0)])
+			_trail = _emitter(30, 0.8, radius * 0.9, Vector3(0.0, 0.15, 0.0), 0.5, [Color(0.8, 0.7, 0.55, 0.75), Color(0.6, 0.52, 0.42, 0.0)])
 		_:
 			_ball(radius, spell.color, spell.color.lightened(0.4), 0.35)
-			_trail = _emitter(24, 0.45, radius * 0.6, Vector3(0.0, 0.4, 0.0), 0.22,
-				[Color(spell.color.lightened(0.3), 0.9), Color(spell.color, 0.0)])
+			_trail = _emitter(24, 0.45, radius * 0.6, Vector3(0.0, 0.4, 0.0), 0.22, [Color(spell.color.lightened(0.3), 0.9), Color(spell.color, 0.0)])
 	var shape := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
 	# Hit size stays as tuned (light 0.22, heavy 0.34), whatever the look.
@@ -240,7 +245,7 @@ func _build_visual() -> void:
 	# Face the flight direction (water jet stretches along it).
 	if _to.distance_to(_from) > 0.01:
 		_visual.basis = Basis.looking_at((_to - _from).normalized(), Vector3.UP)
-	_visual.scale = Vector3.ONE * SpellFx.SCALE # looks only: the collision sphere keeps its tuned size
+	_visual.scale = Vector3.ONE * SpellFx.SCALE  # looks only: the collision sphere keeps its tuned size
 
 
 ## A rough rock with a dark outline, lighter top and a moss cap.
@@ -290,7 +295,7 @@ func _build_beam(radius: float) -> void:
 	blob_mat.vertex_color_use_as_albedo = true
 	var foam_mat := Shapes3D.unshaded(Color(0.94, 0.99, 1.0, 0.9))
 	_beam_mats = [blob_mat, foam_mat]
-	var blobs: int = STREAM_BLOBS # spell effects are locked to full quality
+	var blobs: int = STREAM_BLOBS  # spell effects are locked to full quality
 	var foam: int = STREAM_FOAM
 	_beam_blobs = _beam_multimesh(Shapes3D.sphere(radius * 0.85, 10, 6), blob_mat, blobs, true)
 	_beam_foam = _beam_multimesh(Shapes3D.sphere(radius * 0.42, 10, 6), foam_mat, foam, false)
@@ -388,7 +393,7 @@ func _emitter(amount: int, lifetime: float, emit_radius: float, gravity: Vector3
 	# Sized for the PS1 arena (SpellFx.SCALE); full counts on every preset (HD spell layer).
 	size *= SpellFx.SCALE
 	emit_radius *= SpellFx.SCALE
-	p.mesh = Shapes3D.particle_quad(size) # shared mesh + material, not one per cast
+	p.mesh = Shapes3D.particle_quad(size)  # shared mesh + material, not one per cast
 	p.local_coords = false
 	p.amount = amount
 	p.lifetime = lifetime

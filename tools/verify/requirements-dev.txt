@@ -1,0 +1,3 @@
+# Dev-only tools used by tools/verify/verify.py (installed by tools/verify/setup.sh).
+ruff==0.17.8
+gdtoolkit==4.8.0

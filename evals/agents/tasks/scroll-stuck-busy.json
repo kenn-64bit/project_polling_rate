@@ -1,0 +1,10 @@
+{
+ "id": "scroll-stuck-busy",
+ "title": "ScrollTransition never sticks busy",
+ "status": "draft",
+ "start_commit": null,
+ "prompt": "ScrollTransition.busy can stay true if a tween dies or a scene path is wrong, freezing every page change. Make go() refuse missing scenes, add cancel() and a watchdog, and let a forced request queue behind a running one. Add a test. Public API: ScrollTransition.go(path, title), ScrollTransition.cancel(), ScrollTransition.busy.",
+ "hidden_test": "evals/agents/hidden/scroll_busy.gd",
+ "time_limit_s": 1200,
+ "source": "2026-12-22 gameplay pass (Part 1); needs the parent commit of the real fix before it can run"
+}

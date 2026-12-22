@@ -1,0 +1,67 @@
+name: verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GODOT_VERSION: "4.3-stable"
+      # Official SHA512 of Godot_v4.3-stable_linux.x86_64.zip (godotengine/godot release 4.3-stable, SHA512-SUMS.txt)
+      GODOT_SHA512: fd52bb4ba8acc30ca5accd1c566d470ad7282f891ccc0995dfafabcf92bcf76280ce182bf9d80ebd885f3ed2165d01e1fc3f2928436b15498dfbd98656c2a45a
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0 # the merge base with the base branch is needed
+          persist-credentials: false
+
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned tools (ruff, gdtoolkit)
+        run: |
+          python -m venv .venv-verify
+          .venv-verify/bin/pip install --quiet --requirement tools/verify/requirements-dev.txt
+
+      - name: Install Godot ${{ env.GODOT_VERSION }}
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          echo "${GODOT_SHA512}  godot.zip" | sha512sum --check -
+          unzip -q godot.zip -d "${RUNNER_TEMP}/godot"
+          echo "GODOT_BIN=${RUNNER_TEMP}/godot/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
+
+      - name: Protected paths (base branch's verifier and config)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: |
+          if git cat-file -e "${BASE_REF}:tools/verify/verify.py" 2>/dev/null; then
+            mkdir -p "${RUNNER_TEMP}/base"
+            git archive "${BASE_REF}" tools/verify | tar -x -C "${RUNNER_TEMP}/base"
+            VERIFY_ROOT="${GITHUB_WORKSPACE}" VERIFY_CONFIG="${RUNNER_TEMP}/base/tools/verify/config.json" \
+              python3 "${RUNNER_TEMP}/base/tools/verify/verify.py" --mode protected --base "${BASE_REF}"
+          else
+            echo "SKIP protected-path: the base branch has no tools/verify/verify.py yet (bootstrap pull request)"
+          fi
+
+      - name: Full verification
+        run: python3 tools/verify/verify.py --mode full
+
+      - name: Harness self-test
+        run: python3 tools/verify/verify.py --mode selftest
+
+      - name: Report
+        if: always()
+        run: cat .verify/report.json || true

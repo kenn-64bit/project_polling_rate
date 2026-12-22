@@ -20,7 +20,7 @@ var stats: Array[Dictionary] = [{}, {}]
 
 var _started: bool = false
 var _over: bool = false
-var _projs: Dictionary = {} # host projectile id -> Projectile
+var _projs: Dictionary = {}  # host projectile id -> Projectile
 var _last_seq: int = -1
 var _barrier_shown: Array[String] = ["", ""]
 
@@ -74,6 +74,7 @@ func is_over() -> bool:
 
 # --- This player -> host -------------------------------------------------------
 
+
 func _on_rune_drawn(rune: StringName, _confidence: float, _time_ms: float, _stroke_count: int) -> void:
 	var spell: SpellData = SpellRegistry.for_rune(rune)
 	if spell == null or _over:
@@ -93,6 +94,7 @@ func _on_emote_sent(side: int, emote: StringName) -> void:
 
 
 # --- Host -> this phone --------------------------------------------------------
+
 
 func _on_packet(_peer_id: int, msg: Array) -> void:
 	match int(msg[0]):
@@ -123,7 +125,7 @@ func _on_packet(_peer_id: int, msg: Array) -> void:
 					# At once, not at the next snapshot (a parry is about timing).
 					arena.wizard(side).show_barrier(spell)
 					_barrier_shown[side] = String(spell.rune)
-					wizards[side].barrier = spell # display_statuses() -> SHIELDED tag
+					wizards[side].barrier = spell  # display_statuses() -> SHIELDED tag
 					wizards[side].barrier_left = spell.barrier_time
 				EventBus.spell_cast.emit(side, spell, float(msg[3]))
 		LanProtocol.Msg.PROJ_SPAWN:
@@ -213,10 +215,10 @@ func _hit(msg: Array) -> void:
 	for rx: Variant in msg[8]:
 		reactions.append(StringName(str(rx)))
 	var broken: bool = bool(msg[7])
-	DuelFx.hit(arena, target, spell, damage, perfect, blocked, broken, reactions, target == GameState.PLAYER)
+	DuelFx.hit(arena, target, spell, damage, perfect, blocked, broken, reactions, target == GameState.PLAYER, bool(msg[9]))
 	EventBus.spell_hit.emit(target, spell, damage, StringName(str(msg[3])), blocked, perfect, broken)
 	if broken:
-		_barrier_shown[target] = "" # the next snapshot must not read this as a natural expiry
+		_barrier_shown[target] = ""  # the next snapshot must not read this as a natural expiry
 		arena.wizard(target).hide_barrier(true)
 		wizards[target].barrier = null
 		EventBus.barrier_broken.emit(target)
@@ -254,6 +256,7 @@ func _clear_field() -> void:
 
 # --- Snapshot reconciliation --------------------------------------------------
 
+
 func _apply_snapshot(msg: Array) -> void:
 	var seq: int = msg[1]
 	if seq <= _last_seq:
@@ -283,12 +286,12 @@ func _apply_snapshot(msg: Array) -> void:
 			for key: Variant in raw:
 				statuses[StringName(str(key))] = float((raw as Dictionary)[key])
 		arena.wizard(side).set_statuses(statuses)
-		w.statuses = statuses.duplicate() # the HUD reads them (rival status tag)
+		w.statuses = statuses.duplicate()  # the HUD reads them (rival status tag)
 		w.statuses.erase(WizardState.SHIELDED)
 		var barrier: String = str(d.get("barrier", ""))
 		if barrier != _barrier_shown[side]:
 			if barrier == "" and not _over:
-				EventBus.barrier_expired.emit(side) # broken shields were cleared in _hit
+				EventBus.barrier_expired.emit(side)  # broken shields were cleared in _hit
 			_barrier_shown[side] = barrier
 			var spell: SpellData = _spell(barrier) if barrier != "" else null
 			if spell:

@@ -7,8 +7,8 @@ extends Node
 ## client sends: cast requests, emotes, rematch and forfeit.
 ## It adds no combat logic: it only observes DuelController and EventBus.
 
-signal rematch_requested()
-signal peer_left()
+signal rematch_requested
+signal peer_left
 
 const SNAPSHOT_INTERVAL: float = 0.1
 
@@ -17,7 +17,7 @@ var controller: DuelController
 var session: Node
 var emote_rules := EmoteRules.new()
 
-var _proj_ids: Dictionary = {} # Projectile -> int
+var _proj_ids: Dictionary = {}  # Projectile -> int
 var _next_proj_id: int = 0
 var _seq: int = 0
 var _snapshot_left: float = 0.0
@@ -33,18 +33,14 @@ func setup(p_controller: DuelController, p_session: Node) -> void:
 	controller.projectile_popped.connect(_on_projectile_popped)
 	controller.projectile_clash.connect(_on_clash)
 	controller.hit_resolved.connect(_on_hit)
-	controller.burn_ticked.connect(func(side: int, amount: float) -> void:
-		_send([LanProtocol.Msg.BURN_TICK, side, amount]))
+	controller.burn_ticked.connect(func(side: int, amount: float) -> void: _send([LanProtocol.Msg.BURN_TICK, side, amount]))
 	controller.match_finished.connect(_on_match_finished)
 	EventBus.duel_countdown.connect(func(s: int) -> void: _send([LanProtocol.Msg.COUNTDOWN, s]))
 	EventBus.channel_interrupted.connect(func(side: int) -> void: _send([LanProtocol.Msg.CHANNEL_INT, side]))
-	EventBus.spell_cast.connect(func(side: int, spell: SpellData, power: float) -> void:
-		_send([LanProtocol.Msg.SPELL_CAST, side, String(spell.rune), power]))
-	EventBus.cast_rejected.connect(func(side: int, reason: StringName) -> void:
-		_send([LanProtocol.Msg.CAST_REJECTED, side, String(reason)]))
+	EventBus.spell_cast.connect(func(side: int, spell: SpellData, power: float) -> void: _send([LanProtocol.Msg.SPELL_CAST, side, String(spell.rune), power]))
+	EventBus.cast_rejected.connect(func(side: int, reason: StringName) -> void: _send([LanProtocol.Msg.CAST_REJECTED, side, String(reason)]))
 	EventBus.backfired.connect(func(side: int) -> void: _send([LanProtocol.Msg.BACKFIRE, side]))
-	EventBus.match_phase_changed.connect(func(phase: int) -> void:
-		_send([LanProtocol.Msg.PHASE_CHANGE, phase, controller.timer.seconds_left]))
+	EventBus.match_phase_changed.connect(func(phase: int) -> void: _send([LanProtocol.Msg.PHASE_CHANGE, phase, controller.timer.seconds_left]))
 	EventBus.match_final_tick.connect(func(s: int) -> void: _send([LanProtocol.Msg.FINAL_TICK, s]))
 	EventBus.emote_sent.connect(_on_emote_sent)
 	session.packet_received.connect(_on_packet)
@@ -73,8 +69,18 @@ func send_snapshot() -> void:
 		var p: Projectile = key
 		if is_instance_valid(p) and p.alive:
 			projs.append([int(_proj_ids[key]), p.get_progress()])
-	session.call("send_unreliable", [LanProtocol.Msg.SNAPSHOT, _seq, int(controller.timer.phase),
-		controller.timer.seconds_left, wizard_state(controller.wizards[0]), wizard_state(controller.wizards[1]), projs])
+	session.call(
+		"send_unreliable",
+		[
+			LanProtocol.Msg.SNAPSHOT,
+			_seq,
+			int(controller.timer.phase),
+			controller.timer.seconds_left,
+			wizard_state(controller.wizards[0]),
+			wizard_state(controller.wizards[1]),
+			projs
+		]
+	)
 
 
 static func wizard_state(w: WizardState) -> Dictionary:
@@ -83,12 +89,17 @@ static func wizard_state(w: WizardState) -> Dictionary:
 	for key: Variant in shown:
 		statuses[String(key)] = float(shown[key])
 	return {
-		"hp": w.hp, "stab": w.stability.value, "zone": int(w.stability.zone()), "statuses": statuses,
-		"barrier": String(w.barrier.rune) if w.barrier else "", "barrier_left": w.barrier_left,
+		"hp": w.hp,
+		"stab": w.stability.value,
+		"zone": int(w.stability.zone()),
+		"statuses": statuses,
+		"barrier": String(w.barrier.rune) if w.barrier else "",
+		"barrier_left": w.barrier_left,
 	}
 
 
 # --- Controller events -> client -----------------------------------------------
+
 
 func _on_channel_begun(side: int, spell: SpellData, channel_s: float, echo_mult: float, unstable: bool) -> void:
 	_send([LanProtocol.Msg.CHANNEL_START, side, String(spell.rune), channel_s, echo_mult, unstable])
@@ -122,8 +133,7 @@ func _on_hit(target: int, spell: SpellData, r: CombatRules.HitResult) -> void:
 	for rx: StringName in r.reactions:
 		reactions.append(String(rx))
 	var reaction: String = String(r.reactions[0]) if not r.reactions.is_empty() else ""
-	_send([LanProtocol.Msg.HIT_EVENT, target, r.damage, reaction, String(spell.rune),
-		r.perfect_parry, r.blocked, r.shield_broken, reactions])
+	_send([LanProtocol.Msg.HIT_EVENT, target, r.damage, reaction, String(spell.rune), r.perfect_parry, r.blocked, r.shield_broken, reactions, r.utility])
 
 
 func _on_match_finished(result: MatchTimer.Result) -> void:
@@ -137,6 +147,7 @@ func _on_emote_sent(side: int, emote: StringName) -> void:
 
 
 # --- Client -> host ------------------------------------------------------------
+
 
 func _on_packet(_peer_id: int, msg: Array) -> void:
 	match int(msg[0]):

@@ -1,16 +1,16 @@
 class_name PauseMenu
 extends Control
 ## Pause card (design 13): a hanging cloth card with a "PAUSED" plate over its
-## pole and a red close (x) button, music and sound-effect sliders with icons,
-## a HAPTICS check, a dashed divider, RESTART DUEL (wood), a square Home button
+## pole and a red close (x) button, music and sound-effect stepped choices (Off / Low /
+## Med / High, no sliders) with icons, a HAPTICS check, a dashed divider, RESTART DUEL (wood), a square Home button
 ## (quit to home) and RESUME (gold). Laid out from the design's points.
 ## Solo: pauses the scene tree and keeps running itself (PROCESS_MODE_ALWAYS).
 ## LAN 1v1 (set_lan_mode): the live match keeps running behind it; no restart,
 ## and the Home button forfeits.
 
-signal resume_pressed()
-signal restart_pressed()
-signal home_pressed()
+signal resume_pressed
+signal restart_pressed
+signal home_pressed
 
 ## Design 13, in points on the 390 x 844 reference (card centred).
 const CARD_X: float = 32.0
@@ -44,23 +44,15 @@ func _ready() -> void:
 	add_child(_card)
 	var p: ProfileData = SaveManager.profile
 	_icon("music", Rect2(62.0, 256.0, 23.0, 23.0))
-	var music := HSlider.new()
-	_slider(music, p.music_volume, 268.0)
-	music.value_changed.connect(func(x: float) -> void:
-		SaveManager.profile.music_volume = x
-		AudioManager.apply_volumes())
+	_levels("music_level", 268.0)
 	_icon("sfx", Rect2(60.0, 316.0, 25.0, 24.0))
-	var sfx := HSlider.new()
-	_slider(sfx, p.sfx_volume, 328.0)
-	sfx.value_changed.connect(func(x: float) -> void:
-		SaveManager.profile.sfx_volume = x
-		AudioManager.apply_volumes())
+	_levels("sfx_level", 328.0)
 	_icon("haptics", Rect2(59.0, 375.0, 28.0, 26.0))
 	var haptics: Button = UiKit.check_toggle("HAPTICS", u, p.haptics_enabled)
 	haptics.add_theme_font_override("font", HudTheme.tracked(HudTheme.title_bold(), roundi(15.0 * u), 0.08))
 	for state: String in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color", "font_focus_color"]:
 		haptics.add_theme_color_override(state, HudTheme.LABEL)
-	haptics.toggled.connect(func(on: bool) -> void: SaveManager.profile.haptics_enabled = on)
+	haptics.toggled.connect(func(on: bool) -> void: SaveManager.set_setting("haptics_enabled", on))
 	_put(haptics, Rect2(102.0, 366.0, 228.0, 44.0))
 	_divider = _Divider.new()
 	_divider.u = u
@@ -123,20 +115,21 @@ func _icon(kind: String, r: Rect2) -> void:
 	_put(ic, r)
 
 
-func _slider(sl: HSlider, value: float, center_y: float) -> void:
-	sl.min_value = 0.0
-	sl.max_value = 1.0
-	sl.step = 0.05
-	sl.value = value
-	UiKit.style_slider(sl, _u)
-	_put(sl, Rect2(100.0, center_y - 22.0, 234.0, 44.0))
+## A stepped level row (Off / Low / Med / High) centred on `center_y` (design points).
+func _levels(key: String, center_y: float) -> void:
+	var spec: Array = ProfileData.LEVEL_SETTINGS[key]
+	var seg: HBoxContainer = UiKit.segmented(spec[1], int(SaveManager.profile.get(key)), _u, func(i: int) -> void: SaveManager.set_setting(key, i), 12.5)
+	seg.name = key
+	_put(seg, Rect2(100.0, center_y - 22.0, 234.0, 44.0))
 
 
 func _place() -> void:
 	var u: float = _u
 	var origin := Vector2((size.x - HudTheme.REFERENCE_SIZE.x * u) * 0.5, size.y * 0.5 - HudTheme.REFERENCE_SIZE.y * u * 0.5)
-	var area := Rect2(Vector2(CARD_X - HudTheme.CLOTH_INSET, POLE_Y - HudTheme.FINIAL_RISE),
-		Vector2(CARD_W + HudTheme.CLOTH_INSET * 2.0, CARD_BOTTOM - POLE_Y + HudTheme.FINIAL_RISE))
+	var area := Rect2(
+		Vector2(CARD_X - HudTheme.CLOTH_INSET, POLE_Y - HudTheme.FINIAL_RISE),
+		Vector2(CARD_W + HudTheme.CLOTH_INSET * 2.0, CARD_BOTTOM - POLE_Y + HudTheme.FINIAL_RISE)
+	)
 	_card.position = origin + area.position * u
 	_card.size = area.size * u
 	for it: Array in _placed:
@@ -156,7 +149,6 @@ func set_lan_mode(enabled: bool) -> void:
 	_place.call_deferred()
 
 
-
 ## Escape resumes. The duel screen is paused while this menu shows, so it
 ## cannot handle that key itself.
 func _unhandled_input(event: InputEvent) -> void:
@@ -166,7 +158,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		resume_pressed.emit()
 
 
-class _Card extends Control:
+class _Card:
+	extends Control
 	var u: float = 1.0
 
 	func _init() -> void:
@@ -176,12 +169,14 @@ class _Card extends Control:
 		UiKit.draw_cloth(self, size, u, false, 0.0)
 
 
-class _Divider extends Control:
+class _Divider:
+	extends Control
 	var u: float = 1.0
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		HudTheme.draw_dashed(self, PackedVector2Array([Vector2(0.0, size.y * 0.5), Vector2(size.x, size.y * 0.5)]),
-			HudTheme.STITCH, 2.0 * u, 7.0 * u, 5.0 * u, false)
+		HudTheme.draw_dashed(
+			self, PackedVector2Array([Vector2(0.0, size.y * 0.5), Vector2(size.x, size.y * 0.5)]), HudTheme.STITCH, 2.0 * u, 7.0 * u, 5.0 * u, false
+		)

@@ -1,0 +1,40 @@
+{
+  "base_branch": "main",
+  "protected_guard": true,
+  "protected_paths": [
+    "specs/**",
+    "evals/**",
+    "tools/verify/**",
+    ".claude/settings.json",
+    ".codex/**",
+    ".cursor/hooks.json",
+    ".gemini/settings.json",
+    ".github/hooks/**",
+    ".github/workflows/verify.yml",
+    ".githooks/**"
+  ],
+  "formal_specs": "auto",
+  "llm_features": "none",
+  "scopes": [
+    {"glob": "**/*.gd", "checks": ["gdlint", "gdformat", "godot-parse"]},
+    {"glob": "**/*.py", "checks": ["py-lint", "py-format"]},
+    {"glob": "**/*.json", "checks": ["json-parse"]},
+    {"glob": "**/*.tscn", "checks": ["godot-parse"]},
+    {"glob": "**/*.tres", "checks": ["godot-parse"]},
+    {"glob": "**/*.gdshader*", "checks": []},
+    {"glob": "ps1/meshes/*.bin", "checks": []},
+    {"glob": "**/*.{md,txt,svg,png,jpg,wav,ogg,mp3,woff2,ttf,import,uid,scn,glb,cfg,yml,yaml,sh}", "checks": []},
+    {"glob": "{.gitignore,.gitattributes,LICENSE,CODEOWNERS,.gdlintrc,ruff.toml,.githooks/*,.github/**,.claude/**,**/.gdignore,**/.gitignore,**/.gitkeep,**/AGENTS.md,*.cfg,project.godot,icon.svg,requirements*.txt,**/*.sh}", "checks": []}
+  ],
+  "python_roots": ["tools", "ml_training", "evals"],
+  "godot": {
+    "min_version": "4.3",
+    "exclude_from_scratch": ["ml_training/", "build/", "docs/", "design/", "evals/", "tools/verify/", ".githooks/", ".github/", ".claude/", "raw_audio/", ".venv-verify/", ".verify/"],
+    "test_glob": "tests/test_*.gd",
+    "default_test_timeout": 240,
+    "test_timeouts": {"tests/test_ai_sim.gd": 420, "tests/test_match_end.gd": 300},
+    "import_timeout": 600
+  },
+  "timeouts": {"gdlint": 120, "gdformat": 120, "ruff": 60, "unittest": 120},
+  "stop_loop_limit": 3
+}

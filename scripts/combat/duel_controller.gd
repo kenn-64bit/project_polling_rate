@@ -42,6 +42,8 @@ var _channels: Array[Dictionary] = [{}, {}]
 var _queued: Array[SpellData] = [null, null]
 var _projectiles: Array[Projectile] = []
 var _burn_accum: Array[float] = [0.0, 0.0]
+## Per side: spell ids cast so far (star rating: variety).
+var _cast_spells: Array[Dictionary] = [{}, {}]
 ## Lightning bolts released but not landed yet: {side, spell, dmg, left}.
 ## Ticked here (not SceneTreeTimers) so _clear_field() can cancel them.
 var _pending_strikes: Array[Dictionary] = []
@@ -66,7 +68,7 @@ func setup(p_arena: Arena, overtime_any: bool) -> void:
 		w.barrier_changed.connect(_on_barrier_changed.bind(side))
 		w.barrier_expired.connect(func() -> void: EventBus.barrier_expired.emit(side))
 		w.stability.changed.connect(_on_stability_changed.bind(side))
-		stats.append({"casts": 0, "perfect_parries": 0, "blocks": 0, "backfires": 0, "damage": 0.0, "reactions": 0})
+		stats.append({"casts": 0, "perfect_parries": 0, "blocks": 0, "backfires": 0, "damage": 0.0, "reactions": 0, "variety": 0})
 		EventBus.stability_changed.emit(side, 0.0, StabilitySystem.Zone.FOCUSED)
 		EventBus.wizard_hp_changed.emit(side, w.hp)
 	EventBus.rune_drawn.connect(_on_rune_drawn)
@@ -84,27 +86,35 @@ func is_started() -> bool:
 
 
 func is_over() -> bool:
-	return timer.phase == MatchTimer.Phase.ENDED
+	return timer == null or timer.phase == MatchTimer.Phase.ENDED
 
 
 ## True when `side` could start a cast right now.
 func can_cast(side: int) -> bool:
+	if side < 0 or side >= wizards.size() or timer == null:
+		return false
 	var w: WizardState = wizards[side]
 	return _started and not timer.casting_locked() and w.is_alive() and not w.is_cast_locked()
 
 
 func is_channeling(side: int) -> bool:
-	return not _channels[side].is_empty()
+	return side >= 0 and side < _channels.size() and not _channels[side].is_empty()
 
 
 func channel_spell(side: int) -> SpellData:
+	if side < 0 or side >= _channels.size():
+		return null
 	return _channels[side].get("spell", null)
+
+
+func _arena_ok() -> bool:
+	return arena != null and is_instance_valid(arena)
 
 
 ## Same entry point for the pad and the AI. Returns false if refused.
 ## A cast requested while already channeling is queued (one slot, newest wins).
 func request_cast(side: int, spell: SpellData) -> bool:
-	if spell == null:
+	if not _valid_request(side, spell):
 		return false
 	var w: WizardState = wizards[side]
 	var reason: StringName = &""
@@ -130,6 +140,13 @@ func request_cast(side: int, spell: SpellData) -> bool:
 	return true
 
 
+## A cast request must name a real side, a registered spell and a live duel.
+func _valid_request(side: int, spell: SpellData) -> bool:
+	var sane: bool = spell != null and side >= 0 and side < wizards.size() and _arena_ok()
+	# Not registered = a stale or forged request.
+	return sane and SpellRegistry.get_spell(spell.id) != null and timer != null and not is_over()
+
+
 ## Seconds a projectile of `spell` from `side` would take to reach the target.
 func estimate_travel(side: int, spell: SpellData) -> float:
 	if spell.kind != SpellData.Kind.PROJECTILE:
@@ -142,6 +159,7 @@ func live_projectiles() -> Array[Projectile]:
 
 
 # --- Main loop ------------------------------------------------------------------------
+
 
 func _process(delta: float) -> void:
 	if _countdown_left > 0.0:
@@ -213,20 +231,25 @@ func _tick_burn(side: int, delta: float) -> void:
 
 # --- Cast pipeline ----------------------------------------------------------------------
 
+
 func _begin_channel(side: int, spell: SpellData) -> void:
 	var w: WizardState = wizards[side]
 	var zone: StabilitySystem.Zone = w.stability.zone()
-	if zone == StabilitySystem.Zone.BACKFIRE:
+	if zone == StabilitySystem.Zone.BACKFIRE or CombatRules.echo_overload(spell, w.echo.repeats_of(spell.id)):
 		_backfire(side)
 		return
 	var echo_mult: float = w.echo.multiplier_for(spell.id)
+	var utility: bool = CombatRules.keeps_utility(w.echo.repeats_of(spell.id))
+	var cost: float = spell.instability_cost * w.echo.cost_multiplier_for(spell.id)
 	w.echo.register(spell.id)
 	var power: float = CombatRules.cast_power(echo_mult, zone)
 	var speed_mult: float = CombatRules.cast_speed(zone)
-	w.stability.add(spell.instability_cost)
+	w.stability.add(cost)
 	var channel_s: float = CombatRules.channel_time(spell, w.has_status(WizardState.SOAKED))
-	_channels[side] = {"spell": spell, "left": channel_s, "power": power, "speed": speed_mult}
+	_channels[side] = {"spell": spell, "left": channel_s, "power": power, "speed": speed_mult, "utility": utility}
+	_cast_spells[side][spell.id] = true
 	stats[side]["casts"] = int(stats[side]["casts"]) + 1
+	stats[side]["variety"] = _cast_spells[side].size()
 	var unstable: bool = zone == StabilitySystem.Zone.UNSTABLE
 	DuelFx.channel_started(arena, side, spell, channel_s, echo_mult, unstable, _is_human(side))
 	channel_begun.emit(side, spell, channel_s, echo_mult, unstable)
@@ -236,8 +259,11 @@ func _begin_channel(side: int, spell: SpellData) -> void:
 func _release(side: int) -> void:
 	var ch: Dictionary = _channels[side]
 	_channels[side] = {}
-	var spell: SpellData = ch["spell"]
-	var power: float = ch["power"]
+	var spell: SpellData = ch.get("spell", null)
+	if spell == null or not _arena_ok():
+		return  # a stale or empty channel: nothing to release
+	var power: float = float(ch.get("power", 1.0))
+	var utility: bool = bool(ch.get("utility", true))
 	var w: WizardState = wizards[side]
 	DuelFx.released(arena, side, spell)
 	# Reported before the hit / projectile it causes, so the other phone plays
@@ -248,6 +274,9 @@ func _release(side: int) -> void:
 			var p_power: float = spell.damage * power
 			var p_speed: float = spell.speed * float(ch["speed"])
 			var p: Projectile = arena.spawn_projectile(side, spell, p_power, p_speed)
+			if p == null:
+				return
+			p.utility = utility
 			p.reached_target.connect(_on_projectile_reached)
 			p.clashed.connect(_on_projectiles_clashed)
 			_projectiles.append(p)
@@ -255,7 +284,7 @@ func _release(side: int) -> void:
 			EventBus.projectile_launched.emit(side, spell, p.time_to_target())
 		SpellData.Kind.INSTANT:
 			var dmg: float = spell.damage * power
-			_pending_strikes.append({"side": side, "spell": spell, "dmg": dmg, "left": CombatRules.LIGHTNING_STRIKE_DELAY})
+			_pending_strikes.append({"side": side, "spell": spell, "dmg": dmg, "left": CombatRules.LIGHTNING_STRIKE_DELAY, "utility": utility})
 		SpellData.Kind.BARRIER:
 			w.raise_barrier(spell, spell.barrier_time)
 	var queued: SpellData = _queued[side]
@@ -266,6 +295,7 @@ func _release(side: int) -> void:
 
 func _backfire(side: int) -> void:
 	var w: WizardState = wizards[side]
+	w.echo.reset()  # the overload clears the streak: the next spell starts fresh
 	w.stability.backfire_reset()
 	_interrupt(side)
 	w.add_status(WizardState.STAGGERED, CombatRules.BACKFIRE_STAGGER)
@@ -278,21 +308,28 @@ func _backfire(side: int) -> void:
 
 
 func _interrupt(side: int) -> void:
+	if side < 0 or side >= _queued.size():
+		return
 	_queued[side] = null
 	if not is_channeling(side):
 		return
 	_channels[side] = {}
-	arena.wizard(side).cancel_channel()
-	arena.clear_cloud(side)
+	if _arena_ok():
+		var view: Wizard = arena.wizard(side)
+		if view:
+			view.cancel_channel()
+		arena.clear_cloud(side)
 	EventBus.channel_interrupted.emit(side)
 
 
 # --- Impacts ----------------------------------------------------------------------------
 
+
 func _on_projectile_reached(p: Projectile) -> void:
-	if not p.alive:
+	if p == null or not is_instance_valid(p) or not p.alive:
 		return
-	_apply_hit(p.owner_side, p.spell, p.power)
+	if p.spell != null:
+		_apply_hit(p.owner_side, p.spell, p.power, p.utility)
 	_pop(p)
 
 
@@ -306,24 +343,25 @@ func _tick_strikes(delta: float) -> void:
 			i += 1
 			continue
 		_pending_strikes.remove_at(i)
-		_apply_hit(int(st["side"]), st["spell"], float(st["dmg"]))
+		_apply_hit(int(st["side"]), st["spell"], float(st["dmg"]), bool(st.get("utility", true)))
 		if is_over() or _pending_strikes.is_empty():
 			return
 		# _apply_hit may have cleared the field (KO): restart the scan safely.
 		i = mini(i, _pending_strikes.size())
 
 
-func _apply_hit(attacker: int, spell: SpellData, damage: float) -> void:
+func _apply_hit(attacker: int, spell: SpellData, damage: float, utility: bool = true) -> void:
+	if spell == null or attacker < 0 or attacker > 1 or not _arena_ok():
+		return
 	var target: int = 1 - attacker
 	var tw: WizardState = wizards[target]
 	# Casting is locked in the Tiebreaker: nothing in flight may land then.
 	if not tw.is_alive() or is_over() or not timer.is_running():
 		return
-	var r: CombatRules.HitResult = CombatRules.resolve_hit(damage, spell, tw, timer.is_overtime())
+	var r: CombatRules.HitResult = CombatRules.resolve_hit(damage, spell, tw, timer.is_overtime(), utility)
 	hit_resolved.emit(target, spell, r)
 	DuelFx.hit(arena, target, spell, r.damage, r.perfect_parry, r.blocked, r.shield_broken, r.reactions, _is_human(target))
-	EventBus.spell_hit.emit(target, spell, r.damage, r.reactions[0] if not r.reactions.is_empty() else &"",
-		r.blocked, r.perfect_parry, r.shield_broken)
+	EventBus.spell_hit.emit(target, spell, r.damage, r.reactions[0] if not r.reactions.is_empty() else &"", r.blocked, r.perfect_parry, r.shield_broken)
 	if r.perfect_parry:
 		tw.stability.drain(StabilitySystem.PERFECT_PARRY_DRAIN)
 		stats[target]["perfect_parries"] = int(stats[target]["perfect_parries"]) + 1
@@ -349,7 +387,7 @@ func _apply_hit(attacker: int, spell: SpellData, damage: float) -> void:
 			tw.remove_status(WizardState.BURNED)
 			_interrupt(target)
 
-	if r.landed():
+	if r.landed() and utility:
 		if spell.applies_burn:
 			tw.add_status(WizardState.BURNED, CombatRules.BURN_TIME)
 		if spell.applies_soaked:
@@ -362,7 +400,9 @@ func _apply_hit(attacker: int, spell: SpellData, damage: float) -> void:
 
 
 func _on_projectiles_clashed(a: Projectile, b: Projectile) -> void:
-	if not a.alive or not b.alive:
+	if a == null or b == null or not is_instance_valid(a) or not is_instance_valid(b):
+		return
+	if not a.alive or not b.alive or a.spell == null or b.spell == null:
 		return
 	var left: Vector2 = CombatRules.clash(a.power, a.spell, b.power, b.spell)
 	var mid: Vector3 = (a.global_position + b.global_position) * 0.5
@@ -383,8 +423,10 @@ func _on_projectiles_clashed(a: Projectile, b: Projectile) -> void:
 
 
 func _pop(p: Projectile) -> void:
-	p.pop()
 	_projectiles.erase(p)
+	if p == null or not is_instance_valid(p):
+		return
+	p.pop()
 	projectile_popped.emit(p)
 
 
@@ -402,14 +444,31 @@ func _clear_field() -> void:
 		_queued[side] = null
 		if is_channeling(side):
 			_channels[side] = {}
-			arena.wizard(side).end_channel()
+			if _arena_ok() and arena.wizard(side):
+				arena.wizard(side).end_channel()
 	for p: Projectile in _projectiles.duplicate():
 		if is_instance_valid(p):
 			_pop(p)
 	_projectiles.clear()
+	if _arena_ok():
+		arena.clear_fx()  # thunder clouds, bolts in flight, impact bursts, float text
+
+
+func _exit_tree() -> void:
+	# The duel scene is leaving (rematch, home, transition): drop everything in flight.
+	_pending_strikes.clear()
+	for side: int in 2:
+		_channels[side] = {}
+		_queued[side] = null
+	_projectiles.clear()
+	if EventBus.rune_drawn.is_connected(_on_rune_drawn):
+		EventBus.rune_drawn.disconnect(_on_rune_drawn)
+	if EventBus.rune_failed.is_connected(_on_rune_failed):
+		EventBus.rune_failed.disconnect(_on_rune_failed)
 
 
 # --- Pad input --------------------------------------------------------------------------
+
 
 ## EventBus is an autoload: these connections are made on this Node, so they end
 ## with the duel. Each recognized rune casts its spell at once.
@@ -424,11 +483,12 @@ func _on_rune_drawn(rune: StringName, _confidence: float, _time_ms: float, _stro
 
 
 func _on_rune_failed(_best_guess: StringName, _confidence: float, _time_ms: float) -> void:
-	if _started and not is_over() and _is_human(GameState.PLAYER):
+	if _started and not is_over() and _is_human(GameState.PLAYER) and _arena_ok():
 		arena.wizard(GameState.PLAYER).cast_pose(RuneTemplates.UNKNOWN)
 
 
 # --- State relays ------------------------------------------------------------------------
+
 
 func _is_human(side: int) -> bool:
 	return side == GameState.PLAYER and GameState.debug_player_ai_tier < 0
@@ -439,10 +499,13 @@ func _on_hp_changed(hp: float, _change: float, side: int) -> void:
 
 
 func _refresh_statuses(side: int) -> void:
-	arena.wizard(side).set_statuses(wizards[side].display_statuses())
+	if _arena_ok():
+		arena.wizard(side).set_statuses(wizards[side].display_statuses())
 
 
 func _on_barrier_changed(spell: SpellData, side: int) -> void:
+	if not _arena_ok():
+		return
 	if spell:
 		arena.wizard(side).show_barrier(spell)
 	else:

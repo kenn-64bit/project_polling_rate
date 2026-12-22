@@ -206,6 +206,7 @@ func _process(delta: float) -> void:
 
 # --- Capture callbacks --------------------------------------------------------------
 
+
 func _on_stroke_begun(p: Vector2) -> void:
 	if not _glyph_open:
 		_start_ink()
@@ -276,20 +277,14 @@ func _fade_ink(shake: bool) -> void:
 	t.tween_property(ink, "modulate:a", 0.0, FADE_TIME)
 
 
-func _show_ghost(rune: StringName, strokes: Array[PackedVector2Array]) -> void:
-	var box := Rect2()
-	var first: bool = true
-	for s: PackedVector2Array in strokes:
-		for p: Vector2 in s:
-			if first:
-				box = Rect2(p, Vector2.ZERO)
-				first = false
-			else:
-				box = box.expand(p)
-	var side: float = maxf(maxf(box.size.x, box.size.y), 60.0 * u)
+## Compact confirmation of the cast rune: one fixed size (GHOST_SIZE pt), centred in the drawing
+## zone, whatever size or place the player drew the stroke at.
+func _show_ghost(rune: StringName, _strokes: Array[PackedVector2Array]) -> void:
+	var side: float = HudTheme.GHOST_SIZE * u
 	var ghost := _ghost as _GhostGlyph
-	ghost.set_glyph(rune, HudTheme.rune_color(rune), 7.0 * u, u)
-	ghost.position = box.get_center() - Vector2.ONE * side * 0.5
+	ghost.set_glyph(rune, HudTheme.rune_color(rune), 4.0 * u, u)
+	var center: Vector2 = _zone.get_center() if _zone.has_area() else size * 0.5
+	ghost.position = center - Vector2.ONE * side * 0.5
 	ghost.size = Vector2.ONE * side
 	ghost.visible = true
 	ghost.modulate.a = HudTheme.GHOST_ALPHA
@@ -314,6 +309,7 @@ func _on_stability_changed(side: int, _value: float, zone_value: int) -> void:
 
 # --- Look ---------------------------------------------------------------------------
 
+
 func _apply_widths() -> void:
 	for ink: Node2D in _inks:
 		for line: Node in ink.get_children():
@@ -335,8 +331,7 @@ func _draw() -> void:
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), HudTheme.DRAW_TINT)
 	draw_colored_polygon(_zone_points, HudTheme.ZONE_FILL)
-	HudTheme.draw_dashed(self, _zone_points, HudTheme.ZONE_LINE, HudTheme.ZONE_STROKE * u,
-		HudTheme.ZONE_DASH * u, HudTheme.ZONE_GAP * u)
+	HudTheme.draw_dashed(self, _zone_points, HudTheme.ZONE_LINE, HudTheme.ZONE_STROKE * u, HudTheme.ZONE_DASH * u, HudTheme.ZONE_GAP * u)
 	# Fingertip glow.
 	if _capture.is_drawing():
 		draw_circle(_tip, HudTheme.TRAIL_TIP * u * 1.8, Color(HudTheme.stroke_glow(color_index), 0.25 * (0.5 + brightness)))
@@ -344,12 +339,23 @@ func _draw() -> void:
 	# Helper line just above the rune row.
 	var font: Font = HudTheme.body_font()
 	var fs: int = roundi(HudTheme.HELPER_FONT * u)
-	HudTheme.draw_text(self, font, Vector2(0.0, _helper_y), _helper_text, fs, HudTheme.WHITE, size.x,
-		HORIZONTAL_ALIGNMENT_CENTER, maxi(2, roundi(3.0 * u)), Color(0.0, 0.0, 0.0, 0.45))
+	HudTheme.draw_text(
+		self,
+		font,
+		Vector2(0.0, _helper_y),
+		_helper_text,
+		fs,
+		HudTheme.WHITE,
+		size.x,
+		HORIZONTAL_ALIGNMENT_CENTER,
+		maxi(2, roundi(3.0 * u)),
+		Color(0.0, 0.0, 0.0, 0.45)
+	)
 
 
 ## The faint clean-glyph ghost shown where a cast stroke was.
-class _GhostGlyph extends Control:
+class _GhostGlyph:
+	extends Control
 	var _strokes: Array[PackedVector2Array] = []
 	var _color: Color = Color.WHITE
 	var _width: float = 4.0
@@ -369,8 +375,8 @@ class _GhostGlyph extends Control:
 	func _draw() -> void:
 		var c: Vector2 = size * 0.5
 		var pts := PackedVector2Array()
-		var r: float = size.x * 0.75
+		var r: float = size.x * 0.6
 		for i: int in 73:
 			pts.append(c + Vector2.from_angle(TAU * float(i) / 72.0) * r)
-		HudTheme.draw_dashed(self, pts, Color(_color, 0.9), 1.6 * _u, 6.0 * _u, 6.0 * _u, false)
-		RuneChip.draw_glyph(self, _strokes, Rect2(Vector2.ZERO, size), _color, _width)
+		HudTheme.draw_dashed(self, pts, Color(_color, 0.9), 1.4 * _u, 5.0 * _u, 5.0 * _u, false)
+		RuneChip.draw_glyph(self, _strokes, Rect2(Vector2.ZERO, size).grow(-size.x * 0.08), _color, _width)

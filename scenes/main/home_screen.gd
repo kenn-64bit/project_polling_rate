@@ -55,6 +55,7 @@ func _ready() -> void:
 
 # --- Background: the wizard's camp (3D) ---------------------------------------
 
+
 func _build_background() -> void:
 	# PS1 look: the home lake map (res://ps1/maps/home.scn) in the low-res PS1View; the menu
 	# stays crisp above it. Weak phones get PS1Settings' Low preset (160p, 30 fps) instead of
@@ -67,6 +68,7 @@ func _build_background() -> void:
 
 
 # --- Menu ----------------------------------------------------------------------
+
 
 func _build() -> void:
 	var u: float = _u
@@ -92,7 +94,7 @@ func _build() -> void:
 	_picker.tier_changed.connect(_select_tier)
 	_stack.add_child(_picker)
 	_map_picker = MapPicker.new()
-	_map_picker.setup_map(u, PS1Settings.arena_map)
+	_map_picker.setup_map(u, SaveManager.profile.arena_map)
 	_map_picker.map_changed.connect(PS1Settings.set_arena_map)
 	_stack.add_child(_map_picker)
 	var lan: Button = UiKit.red_button("1 VS 1 HOTSPOT / WI-FI", u, "wifi", 48.0)
@@ -185,7 +187,7 @@ func _refresh() -> void:
 func _select_tier(tier: int) -> void:
 	_selected_tier = tier
 	GameState.ai_tier = tier as GameState.AiTier
-	SaveManager.profile.last_ai_tier = tier
+	SaveManager.set_setting("last_ai_tier", tier)
 	SaveManager.save()
 	_refresh()
 

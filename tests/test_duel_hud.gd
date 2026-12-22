@@ -46,6 +46,20 @@ func _run() -> void:
 	var pause: Control = hud.get_node("PauseButton")
 	var panel: Control = hud.get_node("EmotePanel")
 
+	# --- Cast glyph popup: one compact size, centred in the zone, whatever was drawn -----
+	var theme: GDScript = load("res://scripts/ui/hud_theme.gd")
+	var ghost_u: float = float(layer.get("u"))
+	layer.call("preview_ghost", &"fire", Rect2(Vector2.ZERO, Vector2(900.0, 900.0)))
+	var ghost: Control = layer.get("_ghost")
+	var want: float = float(theme.get("GHOST_SIZE")) * ghost_u
+	_check(
+		ghost.visible and is_equal_approx(ghost.size.x, want) and is_equal_approx(ghost.size.y, want),
+		"a huge stroke still gives a %.0f px ghost (got %s)" % [want, ghost.size]
+	)
+	_check(ghost.position.distance_to(zone.get_center() - ghost.size * 0.5) < 1.0, "the ghost is centred in the drawing zone")
+	_check(ghost.size.x < zone.size.x * 0.35, "the ghost stays small next to the drawing zone")
+	_check(float(theme.get("GHOST_ALPHA")) <= 0.3 and float(theme.get("GHOST_TIME")) <= 0.5, "the ghost is faint and short-lived")
+
 	# --- Hit-testing ---------------------------------------------------------------
 	var center: Vector2 = zone.get_center()
 	await _tap(center)
@@ -78,8 +92,9 @@ func _run() -> void:
 		pts.append(start.lerp(body.get_center(), float(i) / 29.0) + Vector2(sin(float(i) * 0.5) * 60.0, 0.0))
 	await _stroke(pts)
 	await create_timer(0.5).timeout
-	_check(body.has_area() and _drawn.is_empty() and _discarded > discarded_before,
-		"a stroke ending on my wizard is dropped (body %s, drawn %s)" % [body, _drawn])
+	_check(
+		body.has_area() and _drawn.is_empty() and _discarded > discarded_before, "a stroke ending on my wizard is dropped (body %s, drawn %s)" % [body, _drawn]
+	)
 	# The same zig-zag ending elsewhere is recognized (sanity check of the gesture path).
 	var z := PackedVector2Array()
 	for p: Vector2 in [center + Vector2(-90, -60), center + Vector2(90, -60), center + Vector2(-90, 60), center + Vector2(90, 60)]:
@@ -110,12 +125,13 @@ func _run() -> void:
 	var dimmed: int = 0
 	for rune: StringName in [&"fire", &"water", &"lightning", &"earth"]:
 		dimmed += 1 if _chip_state(row, rune) == 2 else 0
-	_check(_chip_state(row, &"aegis") == 1 and dimmed == 4 and bool(hurt.call("is_counter_shown")),
-		"an incoming rival spell lights Aegis, dims the rest and rings my wizard")
+	_check(
+		_chip_state(row, &"aegis") == 1 and dimmed == 4 and bool(hurt.call("is_counter_shown")),
+		"an incoming rival spell lights Aegis, dims the rest and rings my wizard"
+	)
 	bus.emit_signal("wizard_damaged", 0, 12.0, &"")
 	await _frames(2)
-	_check(not bool(hurt.call("is_counter_shown")) and float(hurt.call("vignette_strength")) > 0.0,
-		"the hit ends the counter cue and shows the red vignette")
+	_check(not bool(hurt.call("is_counter_shown")) and float(hurt.call("vignette_strength")) > 0.0, "the hit ends the counter cue and shows the red vignette")
 	var timer_text: String = (hud.get_node("Dimmable/TimerPill")).call("text")
 	_check(timer_text.contains(":"), "timer pill shows m:ss (%s)" % timer_text)
 
@@ -134,8 +150,10 @@ func _run() -> void:
 
 	# --- Emotes ---------------------------------------------------------------------------
 	var rules: RefCounted = load("res://scripts/ui/emote_rules.gd").new(3.0)
-	_check(rules.call("try_send", 0, 10.0) and not rules.call("try_send", 0, 11.0) and rules.call("try_send", 1, 11.0)
-		and rules.call("try_send", 0, 13.0), "EmoteRules: one emote per 3 s per side")
+	_check(
+		rules.call("try_send", 0, 10.0) and not rules.call("try_send", 0, 11.0) and rules.call("try_send", 1, 11.0) and rules.call("try_send", 0, 13.0),
+		"EmoteRules: one emote per 3 s per side"
+	)
 	var first: bool = hud.call("send_emote", &"laugh")
 	var second: bool = hud.call("send_emote", &"wow")
 	var mine: Control = hud.get_node("Dimmable/MyBubble")

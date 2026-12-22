@@ -34,6 +34,7 @@ func _run() -> void:
 	bus.connect("match_ended", func(r: Object) -> void: _ended = r)
 	for sig: String in ["spell_cast", "parried", "backfired", "projectiles_clashed", "channel_interrupted", "wizard_damaged"]:
 		bus.connect(sig, _count.bind(sig).unbind(_arg_count(bus, sig)))
+	_variety_checks()
 	await _defense_checks()
 	Engine.time_scale = TIME_SCALE
 
@@ -42,6 +43,97 @@ func _run() -> void:
 	Engine.time_scale = 1.0
 	print("[test_ai_sim] %s" % ("PASS" if _ok else "FAIL"))
 	quit(0 if _ok else 1)
+
+
+## Deterministic spell-choice simulation: 3 seeds x 300 decisions per tier with an evolving
+## Echo history, foe statuses and instability. Higher tiers must repeat less and vary more.
+const SIM_SEEDS: Array[int] = [11, 22, 33]
+const SIM_STEPS: int = 300
+
+
+func _simulate(tier: int) -> Dictionary:
+	var repeats: int = 0
+	var transitions: int = 0
+	var window_distinct: float = 0.0
+	var windows: int = 0
+	var entropy_sum: float = 0.0
+	var aegis: SpellData = SpellRegistry.for_rune(&"aegis")
+	for seed_value: int in SIM_SEEDS:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		var me := WizardState.new(1)
+		var foe := WizardState.new(0)
+		var favourite: StringName = AiPolicy.ATTACK_RUNES[rng.randi_range(0, 3)]
+		var seq: Array[StringName] = []
+		var counts: Dictionary = {}
+		for i: int in SIM_STEPS:
+			foe.statuses.clear()
+			foe.barrier = null
+			if rng.randf() < 0.25:
+				foe.add_status(WizardState.SOAKED, 3.0)
+			if rng.randf() < 0.25:
+				foe.add_status(WizardState.BURNED, 3.0)
+			if rng.randf() < 0.1:
+				foe.raise_barrier(aegis, 1.0)
+			me.stability.reset()
+			me.stability.add(rng.randf_range(0.0, 40.0))
+			var spell: SpellData = AiPolicy.choose(tier, me, foe, rng, favourite, 0)
+			me.echo.register(spell.id)
+			seq.append(spell.id)
+			counts[spell.id] = int(counts.get(spell.id, 0)) + 1
+		for i: int in range(1, seq.size()):
+			transitions += 1
+			if seq[i] == seq[i - 1]:
+				repeats += 1
+		for i: int in range(0, seq.size() - 3):
+			var seen: Dictionary = {}
+			for k: int in 4:
+				seen[seq[i + k]] = true
+			window_distinct += float(seen.size())
+			windows += 1
+		# Shannon entropy of this run's spell mix (a per-seed average: each Apprentice has its own favourite).
+		var entropy: float = 0.0
+		for id: Variant in counts:
+			var p: float = float(counts[id]) / float(SIM_STEPS)
+			entropy -= p * log(p) / log(2.0)
+		entropy_sum += entropy
+	return {"repeat_rate": float(repeats) / float(transitions), "distinct": window_distinct / float(windows), "entropy": entropy_sum / float(SIM_SEEDS.size())}
+
+
+func _variety_checks() -> void:
+	var r: Array[Dictionary] = [_simulate(0), _simulate(1), _simulate(2)]
+	for t: int in 3:
+		print("[test_ai_sim] tier %d: repeat %.3f  distinct/4 %.2f  entropy %.3f bits" % [t, r[t]["repeat_rate"], r[t]["distinct"], r[t]["entropy"]])
+	_expect(
+		float(r[0]["repeat_rate"]) > float(r[1]["repeat_rate"]) and float(r[1]["repeat_rate"]) >= float(r[2]["repeat_rate"]),
+		"consecutive-repeat rate falls Apprentice > Adept >= Archmage"
+	)
+	_expect(float(r[2]["repeat_rate"]) < 0.05, "Archmage almost never repeats back to back")
+	_expect(float(r[0]["repeat_rate"]) > 0.15, "Apprentice stays casual (still repeats now and then)")
+	_expect(
+		float(r[0]["distinct"]) < float(r[1]["distinct"]) and float(r[1]["distinct"]) < float(r[2]["distinct"]) + 0.001,
+		"distinct spells per 4 casts rise with the tier"
+	)
+	_expect(float(r[2]["distinct"]) > 3.4, "Archmage uses 3.4+ different spells in every 4 casts")
+	# Entropy alone is a weak signal: the Apprentice picks near-uniformly (about 1.92 of 2.0 bits), so the real
+	# separation is in repeats and distinct spells per window. Still: Archmage is the most varied, and Adept
+	# never collapses onto a few spells.
+	_expect(
+		float(r[2]["entropy"]) > float(r[0]["entropy"]) + 0.04 and float(r[2]["entropy"]) > float(r[1]["entropy"]), "Archmage has the highest spell entropy"
+	)
+	_expect(float(r[1]["entropy"]) > float(r[0]["entropy"]) - 0.05, "Adept's spell mix stays as varied as the Apprentice's")
+	# Reactions: a Soaked foe draws Lightning from the Archmage far more than from the Apprentice.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var foe := WizardState.new(0)
+	foe.add_status(WizardState.SOAKED, 3.0)
+	var arch_zaps: int = 0
+	for i: int in 100:
+		var me := WizardState.new(1)
+		me.echo.register(&"water")
+		if AiPolicy.choose(2, me, foe, rng, &"", 0).rune == &"lightning":
+			arch_zaps += 1
+	_expect(arch_zaps >= 70, "Archmage follows Water with Lightning on a Soaked foe (%d / 100)" % arch_zaps)
 
 
 func _arg_count(obj: Object, sig: String) -> int:
@@ -146,8 +238,12 @@ func _solo_match() -> void:
 		_ok = false
 	else:
 		var w: Array = controller.get("wizards")
-		print("[test_ai_sim] solo: winner %d by %s after %.1f s match time  hp %d / %d" % [
-			_ended.get("winner"), _ended.get("reason"), _ended.get("duration"), (w[0] as WizardState).hp_int(), (w[1] as WizardState).hp_int()])
+		print(
+			(
+				"[test_ai_sim] solo: winner %d by %s after %.1f s match time  hp %d / %d"
+				% [_ended.get("winner"), _ended.get("reason"), _ended.get("duration"), (w[0] as WizardState).hp_int(), (w[1] as WizardState).hp_int()]
+			)
+		)
 		print("[test_ai_sim] solo events: %s" % [_events])
 		print("[test_ai_sim] solo stats: %s" % [controller.get("stats")])
 		if int(_events.get("spell_cast", 0)) < 10:

@@ -1,0 +1,8 @@
+{
+ "session_id": "selftest",
+ "cwd": "__ROOT__",
+ "permission_mode": "default",
+ "hook_event_name": "Stop",
+ "stop_hook_active": false,
+ "last_assistant_message": "done"
+}

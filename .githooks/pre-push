@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Everything: anti-cheat, lint, parse, every headless test. CI repeats this; --no-verify does not skip CI.
+exec python3 "$(git rev-parse --show-toplevel)/tools/verify/verify.py" --mode full

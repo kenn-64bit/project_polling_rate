@@ -12,7 +12,7 @@ extends SubViewportContainer
 const OPPONENT_SPOT: Vector3 = Vector3(0.0, 0.0, -2.9)
 const PLAYER_SPOT: Vector3 = Vector3(0.0, 0.0, 2.5)
 const CAMERA_FOV: float = 32.0
-const WIZARD_SCALE: float = 1.3 # legacy chibi scale (HUD framing math); PS1 wizards use PS1_SCALE
+const WIZARD_SCALE: float = 1.3  # legacy chibi scale (HUD framing math); PS1 wizards use PS1_SCALE
 ## PS1 look (docs/polling_rate_ps1/INTEGRATION.md §4-5): duel spots and wizard scales of the
 ## exported maps. The camera is ps1_camera.gd (0, 24, 18.5) -> (0, 0, -0.4), 56 deg portrait.
 const PS1_OPPONENT_SPOT: Vector3 = Vector3(0.0, 0.0, -11.6)
@@ -58,7 +58,7 @@ func _ready() -> void:
 	vp.msaa_3d = Viewport.MSAA_DISABLED
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.use_taa = false
-	_player.rotation.y = PI # face the opponent; the camera sees the player's back
+	_player.rotation.y = PI  # face the opponent; the camera sees the player's back
 	_setup_camera()
 	_load_map(PS1Settings.current_arena())
 	_setup_lighting()
@@ -67,7 +67,7 @@ func _ready() -> void:
 	_opponent.set_side(GameState.RIVAL)
 	_build_fx_pools()
 	_build_fx_view()
-	SpellFx.ring_texture() # build the impact textures now, not on the first hit (audit #7)
+	SpellFx.ring_texture()  # build the impact textures now, not on the first hit (audit #7)
 	SpellFx.star_mesh()
 	get_viewport().size_changed.connect(_fit)
 	PS1Settings.changed.connect(_fit)
@@ -79,7 +79,7 @@ func _load_map(id: String) -> void:
 	map_id = id
 	_map = (load("res://ps1/maps/%s.scn" % id) as PackedScene).instantiate() as Node3D
 	_world.add_child(_map)
-	_sun.visible = false # baked vertex lighting only: no real-time lights in PS1 scenes
+	_sun.visible = false  # baked vertex lighting only: no real-time lights in PS1 scenes
 	_opponent.scale = Vector3.ONE * float(PS1_SCALE["wizard_rival"])
 	_player.scale = Vector3.ONE * float(PS1_SCALE["wizard_player"])
 	_opponent.position = PS1_OPPONENT_SPOT
@@ -107,7 +107,7 @@ func _build_fx_view() -> void:
 	_fx_vp.world_3d = ($Viewport as SubViewport).world_3d
 	_fx_vp.msaa_3d = Viewport.MSAA_DISABLED
 	_fx_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	_fx_present.add_child(_fx_vp) # not a direct child: the container must not stretch / draw it
+	_fx_present.add_child(_fx_vp)  # not a direct child: the container must not stretch / draw it
 	_fx_cam = Camera3D.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CLEAR_COLOR
@@ -150,34 +150,31 @@ func _fit() -> void:
 	var s: Vector2 = parent.size if parent else get_viewport().get_visible_rect().size
 	if s.x <= 0.0 or s.y <= 0.0:
 		return
-	# Real screen pixels, capped at 1080 wide (audit #1).
+	# Real screen pixels, capped at 1080 wide (audit #1): the size of the HD spell overlay.
 	var px: Vector2 = Vector2(DisplayServer.window_get_size())
 	if px.x <= 0.0 or px.y <= 0.0:
 		px = s
 	var full := Vector2(minf(px.x, 1080.0), minf(px.x, 1080.0) * s.y / s.x)
 	var k: float = float(PS1Settings.low_res_short_side()) / minf(s.x, s.y)
-	var low_size := Vector2(roundf(s.x * k), roundf(s.y * k))
-	var world_low: bool = PS1Settings.world_low_res()
-	var low: Vector2 = low_size if world_low else full.round()
+	var low: Vector2 = Vector2(roundf(s.x * k), roundf(s.y * k))
 	position = Vector2.ZERO
 	size = low
 	scale = s / low
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if world_low else CanvasItem.TEXTURE_FILTER_LINEAR
-	RenderingServer.global_shader_parameter_set("ps1_snap_res", low_size)
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	RenderingServer.global_shader_parameter_set("ps1_snap_res", low)
 	_camera.fov = 56.0 if s.x < s.y else 40.0
 	if _fx_present:
 		_fx_present.position = Vector2.ZERO
 		_fx_present.size = low
-		# The second view draws the parts whose Retro (PS1) setting differs from the world's,
-		# at the other resolution (HD spells over a PS1 world, or PS1 spells over an HD one).
-		var mask: int = PS1Settings.second_view_layers(_screen != "lobby")
-		_camera.cull_mask = (_camera.cull_mask | PS1Settings.WIZARD_LAYER | PS1Settings.SPELL_LAYER) & ~mask
-		_fx_cam.cull_mask = mask
-		_fx_present.visible = mask != 0
-		_fx_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if mask != 0 else SubViewport.UPDATE_DISABLED
-		_fx_present.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if world_low else CanvasItem.TEXTURE_FILTER_NEAREST
-		var other: Vector2 = full if world_low else low_size
-		_fx_vp.size = Vector2i(roundi(other.x), roundi(other.y))
+		# Spells, impacts and floating text always draw in the full-resolution overlay (the
+		# lobby shows none). The low-res world camera skips that layer then.
+		var hd: bool = _screen != "lobby"
+		_camera.cull_mask = (_camera.cull_mask | PS1Settings.SPELL_LAYER) & ~(PS1Settings.SPELL_LAYER if hd else 0)
+		_fx_cam.cull_mask = PS1Settings.SPELL_LAYER if hd else 0
+		_fx_present.visible = hd
+		_fx_present.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		_fx_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if hd else SubViewport.UPDATE_DISABLED
+		_fx_vp.size = Vector2i(roundi(full.x), roundi(full.y))
 	RenderingServer.global_shader_parameter_set("ps1_point_scale", low.y / (2.0 * tan(deg_to_rad(_camera.fov) * 0.5)))
 
 
@@ -195,10 +192,15 @@ func get_camera() -> Camera3D:
 
 ## Side 0 = player / P1 (bottom), side 1 = rival / P2 (top).
 func wizard(side: int) -> Wizard:
-	return _player if side == GameState.PLAYER else _opponent
+	if side == GameState.PLAYER:
+		return _player
+	if side == GameState.RIVAL:
+		return _opponent
+	return null  # out-of-range side: callers must tolerate null
 
 
 # --- Spell effects ------------------------------------------------------------------
+
 
 ## Launches a projectile from caster's staff toward the target's chest.
 ## visual_only: a LAN client mirror with no collisions (see Projectile).
@@ -225,16 +227,25 @@ func lane_travel_time(side: int, speed: float) -> float:
 ## `duration` s, flickering faster as the strike nears (parry cue). The bolt
 ## (lightning_arc) drops from it; it then fades.
 func lightning_cloud(caster_side: int, duration: float) -> void:
-	var target_side: int = caster_side # the cloud key / position is the caster
+	if wizard(caster_side) == null:
+		return
+	var target_side: int = caster_side  # the cloud key / position is the caster
 	if _clouds[target_side] and is_instance_valid(_clouds[target_side]):
 		_clouds[target_side].queue_free()
 	var cloud := Node3D.new()
+	cloud.add_to_group(SpellFx.TEMP_GROUP)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_color = Color(0.32, 0.33, 0.4, 0.92)
-	var puffs: Array[Vector4] = [Vector4(0.0, 0.0, 0.0, 0.55), Vector4(-0.55, -0.08, 0.05, 0.42), Vector4(0.55, -0.06, 0.0, 0.45),
-		Vector4(-0.25, 0.2, -0.1, 0.4), Vector4(0.3, 0.18, 0.05, 0.38), Vector4(0.0, -0.12, 0.3, 0.36)]
+	var puffs: Array[Vector4] = [
+		Vector4(0.0, 0.0, 0.0, 0.55),
+		Vector4(-0.55, -0.08, 0.05, 0.42),
+		Vector4(0.55, -0.06, 0.0, 0.45),
+		Vector4(-0.25, 0.2, -0.1, 0.4),
+		Vector4(0.3, 0.18, 0.05, 0.38),
+		Vector4(0.0, -0.12, 0.3, 0.36)
+	]
 	for pf: Vector4 in puffs:
 		var m := MeshInstance3D.new()
 		m.mesh = Shapes3D.sphere(pf.w, 10, 6)
@@ -291,10 +302,11 @@ func clear_cloud(side: int) -> void:
 ## Lightning release: a crackling spark races from the caster's cloud to the
 ## target over `delay` s (the window to raise Aegis), then the full bolt lands.
 func lightning_strike(side: int, color: Color, delay: float) -> void:
+	if wizard(side) == null:
+		return
 	# Bolt streaks out in 3 jagged segments within `delay` (the parry window), then lands.
 	var to: Vector3 = wizard(1 - side).chest_position()
-	SpellFx.streak_bolt(_world, cloud_position(side), to, color, maxf(delay, 0.05), func() -> void:
-		_fade_cloud(side))
+	SpellFx.streak_bolt(_world, cloud_position(side), to, color, maxf(delay, 0.05), func() -> void: _fade_cloud(side))
 
 
 ## The thunder cloud over the caster puffs and fades once the bolt has landed.
@@ -328,6 +340,7 @@ func lightning_arc(side: int, color: Color) -> void:
 			_add_ribbon(st, prev, p, width)
 			prev = p
 		var mi := MeshInstance3D.new()
+		mi.add_to_group(SpellFx.TEMP_GROUP)
 		mi.mesh = st.commit()
 		var mat := Shapes3D.unshaded(Color(color.lightened(0.3), 0.9) if layer == 0 else Color(1.0, 1.0, 0.92, 1.0))
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -368,32 +381,107 @@ func burst(at: Vector3, color: Color, amount: int = 24) -> void:
 	_burst_index = (_burst_index + 1) % _bursts.size()
 	p.global_position = at
 	p.color = color
-	p.amount = amount # spell effects are locked to full quality (no Low reduction)
+	p.amount = amount  # spell effects are locked to full quality (no Low reduction)
 	p.restart()
 
 
-## Floating damage number (or a short word such as "PARRY!").
-func float_text(side: int, text: String, color: Color, big: bool = false) -> void:
+## Floating damage number (or a short word such as "PARRY!"). Small and softly outlined; rows
+## stack per side (at most FLOAT_MAX_PER_SIDE live), and `kind` &"burn" merges ticks into one label.
+func float_text(side: int, text: String, color: Color, big: bool = false, kind: StringName = &"callout") -> void:
+	var w: Wizard = wizard(side)
+	if w == null or _world == null:
+		return
+	_prune_floats()
+	if kind == &"burn":
+		for f: Dictionary in _floats:
+			if f["side"] == side and f["kind"] == &"burn" and is_instance_valid(f["label"]):
+				f["value"] = int(f["value"]) + absi(text.to_int())
+				(f["label"] as Label3D).text = "-%d" % int(f["value"])
+				_float_life(f)
+				return
+	var live: Array[Dictionary] = []
+	for f: Dictionary in _floats:
+		if f["side"] == side:
+			live.append(f)
+	while live.size() >= FLOAT_MAX_PER_SIDE:
+		var oldest: Dictionary = live.pop_front()
+		_floats.erase(oldest)
+		if is_instance_valid(oldest["label"]):
+			(oldest["label"] as Label3D).queue_free()
+	var row: int = live.size()
 	var label := Label3D.new()
 	label.text = text
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
-	label.pixel_size = (0.009 if big else 0.007) * SpellFx.SCALE * 0.75
-	label.font_size = 64
-	label.outline_size = 18
-	label.modulate = color
-	label.outline_modulate = Color(0.16, 0.12, 0.1, 0.95)
-	var w: Wizard = wizard(side)
-	label.position = w.global_position + Vector3(randf_range(-0.6, 0.6), (WorldAnchor.HEAD_Y + 0.5) * w.scale.y, 0.0)
+	label.pixel_size = (0.009 if big else 0.007) * SpellFx.SCALE * 0.75 * HudTheme.FLOAT_SCALE
+	label.font_size = HudTheme.FLOAT_FONT_SIZE
+	label.outline_size = HudTheme.FLOAT_OUTLINE_SIZE
+	label.modulate = Palette.calm(color)
+	label.outline_modulate = Palette.FLOAT_OUTLINE
+	var x_off: float = (0.35 if (_float_serial + row) % 2 == 0 else -0.35) * float(w.scale.y) * 0.5
+	_float_serial += 1
+	label.position = w.global_position + Vector3(x_off, (WorldAnchor.HEAD_Y + 0.5) * w.scale.y + float(row) * FLOAT_ROW_STEP, 0.0)
+	label.add_to_group(SpellFx.TEMP_GROUP)
 	_world.add_child(label)
-	SpellFx.mark(label) # crisp text in the HD layer
-	var t := label.create_tween()
+	SpellFx.mark(label)  # crisp text in the HD layer
+	var entry: Dictionary = {"label": label, "side": side, "kind": kind, "value": absi(text.to_int()), "tween": null}
+	_floats.append(entry)
+	_float_life(entry)
+
+
+const FLOAT_MAX_PER_SIDE: int = 3
+const FLOAT_ROW_STEP: float = 0.32
+var _floats: Array[Dictionary] = []
+var _float_serial: int = 0
+
+
+func live_float_count(side: int) -> int:
+	_prune_floats()
+	var n: int = 0
+	for f: Dictionary in _floats:
+		if f["side"] == side:
+			n += 1
+	return n
+
+
+func _float_life(entry: Dictionary) -> void:
+	var label: Label3D = entry["label"]
+	if not is_instance_valid(label):
+		return
+	if entry["tween"] != null and (entry["tween"] as Tween).is_valid():
+		(entry["tween"] as Tween).kill()
+	label.modulate.a = 0.92
+	label.outline_modulate = Palette.FLOAT_OUTLINE
+	var t := label.create_tween()  # dies with the label
+	entry["tween"] = t
 	t.set_parallel(true)
-	t.tween_property(label, "position:y", label.position.y + 0.7, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.tween_property(label, "position:y", label.position.y + 0.55, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	t.tween_property(label, "modulate:a", 0.0, 0.35).set_delay(0.5)
 	t.tween_property(label, "outline_modulate:a", 0.0, 0.35).set_delay(0.5)
 	t.set_parallel(false)
 	t.tween_callback(label.queue_free)
+
+
+func _prune_floats() -> void:
+	var keep: Array[Dictionary] = []
+	for f: Dictionary in _floats:
+		if is_instance_valid(f["label"]) and not (f["label"] as Node).is_queued_for_deletion():
+			keep.append(f)
+	_floats = keep
+
+
+## Drops every temporary effect at once: thunder clouds, bolts in flight, impact bursts and
+## floating text (match end, tiebreaker, scene exit). Safe to call repeatedly.
+func clear_fx() -> void:
+	for side: int in 2:
+		clear_cloud(side)
+	if is_inside_tree():
+		for n: Node in get_tree().get_nodes_in_group(SpellFx.TEMP_GROUP):
+			if is_instance_valid(n) and (n == self or is_ancestor_of(n)):
+				n.queue_free()
+	_floats.clear()
+	for p: CPUParticles3D in _bursts:
+		p.emitting = false
 
 
 var _bursts: Array[CPUParticles3D] = []
@@ -431,10 +519,11 @@ func _build_fx_pools() -> void:
 
 # --- Camera, sun and atmosphere -------------------------------------------------
 
+
 func _setup_camera() -> void:
 	# Camera script: res://ps1/scripts/ps1_camera.gd (set in arena.tscn).
 	# ARENA mode: (0, 24, 18.5) -> (0, 0, -0.4), drift + eased settle.
-	_camera.call("cut_to", 1) # starts slightly higher and settles in, like the prototype
+	_camera.call("cut_to", 1)  # starts slightly higher and settles in, like the prototype
 	_camera.current = true
 
 
@@ -472,6 +561,5 @@ func place_wizards(_player_z: float, _opponent_z: float) -> void:
 	_player.position = PS1_PLAYER_SPOT
 	_opponent.position = PS1_OPPONENT_SPOT
 	_lane_scale = (PS1_PLAYER_SPOT.z - PS1_OPPONENT_SPOT.z) / BASE_LANE
-
 
 # --- Props (merged: one solid mesh + one wind-swayed canopy mesh) --------------------

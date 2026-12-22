@@ -12,7 +12,9 @@ const FX_LAYER: int = 1 << 19
 ## Spell visuals were sized for the old 5.4-unit lane; the PS1 lane is 18.6 units
 ## and the wizards ~3 units tall, so effects scale up by this (looks only, hitboxes unchanged).
 const SCALE: float = 2.2
-const ARC_FACING: Vector3 = Vector3(0.0, 0.79, 0.61) # toward the arena camera
+## Temporary effect roots (impact bursts, lightning bolts) join this group so Arena.clear_fx() can drop them.
+const TEMP_GROUP: StringName = &"spell_fx_temp"
+const ARC_FACING: Vector3 = Vector3(0.0, 0.79, 0.61)  # toward the arena camera
 
 static var _ring_tex: Texture2D
 static var _star_mesh: ArrayMesh
@@ -50,7 +52,7 @@ static func additive(color: Color, tex: Texture2D = null, billboard: bool = true
 	m.albedo_texture = tex
 	m.no_depth_test = true
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.render_priority = 10 # glows draw after smoke / particles at the same depth (no dark core)
+	m.render_priority = 10  # glows draw after smoke / particles at the same depth (no dark core)
 	if billboard:
 		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	return m
@@ -208,7 +210,10 @@ static func shard_mesh(size: Vector3) -> BoxMesh:
 ## an expanding shockwave ring, radial sparks and smoke, plus per-element extras.
 ## kind: &"fire" / &"water" / &"earth" / &"lightning" / &"aegis" (block) / &"break" (shield shattered).
 static func impact(world: Node3D, at: Vector3, color: Color, kind: StringName, power: float = 1.0) -> void:
+	if world == null or not is_instance_valid(world):
+		return
 	var root := Node3D.new()
+	root.add_to_group(TEMP_GROUP)
 	world.add_child(root)
 	root.global_position = at
 	var k: float = SCALE * 1.6 * clampf(0.6 + 0.4 * power, 0.6, 1.2)
@@ -249,33 +254,94 @@ static func impact(world: Node3D, at: Vector3, color: Color, kind: StringName, p
 	t.tween_property(ring, "scale", Vector3.ONE * 2.6 * k, 0.38).from(Vector3.ONE * 0.3 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	t.tween_property(rm, "albedo_color:a", 0.0, 0.38).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	# Radial sparks + smoke.
-	root.add_child(_shot(Shapes3D.particle_quad(0.12 * k), 34, 0.5, Vector2(3.5, 8.0) * k * 0.5, Vector3(0.0, -4.0, 0.0),
-		[Color(1.0, 1.0, 0.9, 1.0), Color(color.lightened(0.3), 1.0), Color(color, 0.0)]))
-	root.add_child(_shot(Shapes3D.particle_quad(0.5 * k), 10, 0.9, Vector2(0.4, 1.4) * k * 0.5, Vector3(0.0, 0.8, 0.0),
-		[Color(0.42, 0.36, 0.33, 0.32), Color(0.2, 0.18, 0.17, 0.0)]))
+	root.add_child(
+		_shot(
+			Shapes3D.particle_quad(0.12 * k),
+			34,
+			0.5,
+			Vector2(3.5, 8.0) * k * 0.5,
+			Vector3(0.0, -4.0, 0.0),
+			[Color(1.0, 1.0, 0.9, 1.0), Color(color.lightened(0.3), 1.0), Color(color, 0.0)]
+		)
+	)
+	root.add_child(
+		_shot(
+			Shapes3D.particle_quad(0.5 * k),
+			10,
+			0.9,
+			Vector2(0.4, 1.4) * k * 0.5,
+			Vector3(0.0, 0.8, 0.0),
+			[Color(0.42, 0.36, 0.33, 0.32), Color(0.2, 0.18, 0.17, 0.0)]
+		)
+	)
 	match kind:
 		&"fire":
-			root.add_child(_shot(Shapes3D.particle_quad(0.09 * k), 26, 0.9, Vector2(2.0, 5.0) * k * 0.5, Vector3(0.0, -2.5, 0.0),
-				[Color(1.0, 0.85, 0.4, 1.0), Color(1.0, 0.4, 0.08, 1.0), Color(0.6, 0.1, 0.0, 0.0)]))
+			root.add_child(
+				_shot(
+					Shapes3D.particle_quad(0.09 * k),
+					26,
+					0.9,
+					Vector2(2.0, 5.0) * k * 0.5,
+					Vector3(0.0, -2.5, 0.0),
+					[Color(1.0, 0.85, 0.4, 1.0), Color(1.0, 0.4, 0.08, 1.0), Color(0.6, 0.1, 0.0, 0.0)]
+				)
+			)
 		&"water":
-			root.add_child(_shot(Shapes3D.particle_quad(0.14 * k), 40, 0.7, Vector2(2.5, 5.5) * k * 0.5, Vector3(0.0, -9.0, 0.0),
-				[Color(0.95, 1.0, 1.0, 1.0), Color(0.45, 0.75, 1.0, 0.9), Color(0.3, 0.55, 0.95, 0.0)], 70.0))
+			root.add_child(
+				_shot(
+					Shapes3D.particle_quad(0.14 * k),
+					40,
+					0.7,
+					Vector2(2.5, 5.5) * k * 0.5,
+					Vector3(0.0, -9.0, 0.0),
+					[Color(0.95, 1.0, 1.0, 1.0), Color(0.45, 0.75, 1.0, 0.9), Color(0.3, 0.55, 0.95, 0.0)],
+					70.0
+				)
+			)
 		&"earth", &"break":
 			var rock: Color = Color("8d7a62") if kind == &"earth" else Color(0.65, 0.95, 1.0)
-			root.add_child(_shot(shard_mesh(Vector3(0.16, 0.12, 0.14) * k), 18, 0.9, Vector2(2.5, 6.0) * k * 0.5, Vector3(0.0, -10.0, 0.0),
-				[Color(rock.lightened(0.2), 1.0), Color(rock, 1.0), Color(rock.darkened(0.3), 0.0)], 80.0))
-			root.add_child(_shot(Shapes3D.particle_quad(0.6 * k), 8, 1.0, Vector2(0.5, 1.5) * k * 0.5, Vector3(0.0, 0.5, 0.0),
-				[Color(0.62, 0.55, 0.45, 0.6), Color(0.5, 0.45, 0.38, 0.0)]))
+			root.add_child(
+				_shot(
+					shard_mesh(Vector3(0.16, 0.12, 0.14) * k),
+					18,
+					0.9,
+					Vector2(2.5, 6.0) * k * 0.5,
+					Vector3(0.0, -10.0, 0.0),
+					[Color(rock.lightened(0.2), 1.0), Color(rock, 1.0), Color(rock.darkened(0.3), 0.0)],
+					80.0
+				)
+			)
+			root.add_child(
+				_shot(
+					Shapes3D.particle_quad(0.6 * k),
+					8,
+					1.0,
+					Vector2(0.5, 1.5) * k * 0.5,
+					Vector3(0.0, 0.5, 0.0),
+					[Color(0.62, 0.55, 0.45, 0.6), Color(0.5, 0.45, 0.38, 0.0)]
+				)
+			)
 		&"lightning":
 			var arcs := crackle(Color(0.55, 0.8, 1.0), 0.55 * k, 6)
 			root.add_child(arcs)
 			var at2 := arcs.create_tween()
 			at2.tween_property(arcs.material_override, "albedo_color:a", 0.0, 0.35).set_delay(0.12)
 		&"aegis":
-			root.add_child(_shot(shard_mesh(Vector3(0.12, 0.12, 0.02) * k), 14, 0.6, Vector2(2.0, 4.0) * k * 0.5, Vector3(0.0, -3.0, 0.0),
-				[Color(0.85, 1.0, 1.0, 1.0), Color(0.35, 0.9, 1.0, 0.9), Color(0.2, 0.6, 1.0, 0.0)]))
+			root.add_child(
+				_shot(
+					shard_mesh(Vector3(0.12, 0.12, 0.02) * k),
+					14,
+					0.6,
+					Vector2(2.0, 4.0) * k * 0.5,
+					Vector3(0.0, -3.0, 0.0),
+					[Color(0.85, 1.0, 1.0, 1.0), Color(0.35, 0.9, 1.0, 0.9), Color(0.2, 0.6, 1.0, 0.0)]
+				)
+			)
 	mark(root)
-	root.get_tree().create_timer(1.3, false).timeout.connect(root.queue_free)
+	# Owned by the node, so it can never call into a node that was freed early.
+	var life := root.create_tween()
+	life.tween_interval(1.3)
+	life.tween_callback(root.queue_free)
 
 
 ## Angular rock chunk: an irregular box with a dark outline shell and a lighter top slab.
@@ -310,9 +376,13 @@ static func make_chunk(size: Vector3) -> Node3D:
 ## A boulder built from big square / rectangular chunks jammed together (~`size` across).
 static func chunk_cluster(size: float) -> Node3D:
 	var n := Node3D.new()
-	var parts: Array[Vector4] = [ # offset xyz, scale
-		Vector4(0.0, 0.0, 0.0, 1.0), Vector4(0.42, 0.16, 0.1, 0.72), Vector4(-0.38, 0.2, -0.08, 0.66),
-		Vector4(0.06, 0.42, 0.22, 0.6), Vector4(-0.12, -0.3, 0.3, 0.56), Vector4(0.25, -0.22, -0.32, 0.52),
+	var parts: Array[Vector4] = [  # offset xyz, scale
+		Vector4(0.0, 0.0, 0.0, 1.0),
+		Vector4(0.42, 0.16, 0.1, 0.72),
+		Vector4(-0.38, 0.2, -0.08, 0.66),
+		Vector4(0.06, 0.42, 0.22, 0.6),
+		Vector4(-0.12, -0.3, 0.3, 0.56),
+		Vector4(0.25, -0.22, -0.32, 0.52),
 	]
 	for pt: Vector4 in parts:
 		var s: float = pt.w * size * 0.55
@@ -327,17 +397,19 @@ static func chunk_cluster(size: float) -> Node3D:
 ## seconds (segment i at i/3 of it), lands with a flash, then flickers and fades.
 ## `on_land` runs when the full bolt connects.
 static func streak_bolt(world: Node3D, from: Vector3, to: Vector3, color: Color, delay: float, on_land: Callable) -> void:
+	if world == null or not is_instance_valid(world):
+		return
 	var root := Node3D.new()
+	root.add_to_group(TEMP_GROUP)
 	world.add_child(root)
 	mark(root)
 	var points: Array[Vector3] = [from]
 	var n: int = 15
-	var dir: Vector3 = (to - from)
+	var dir: Vector3 = to - from
 	var side: Vector3 = dir.cross(ARC_FACING).normalized()
 	for i: int in range(1, n):
 		var t: float = float(i) / float(n)
-		points.append(from.lerp(to, t) + Vector3(0.0, sin(t * PI) * 1.6, 0.0)
-			+ side * randf_range(-0.55, 0.55) + Vector3(0.0, randf_range(-0.25, 0.25), 0.0))
+		points.append(from.lerp(to, t) + Vector3(0.0, sin(t * PI) * 1.6, 0.0) + side * randf_range(-0.55, 0.55) + Vector3(0.0, randf_range(-0.25, 0.25), 0.0))
 	points.append(to)
 	var segs: Array[MeshInstance3D] = []
 	var per: int = n / 3
@@ -379,21 +451,31 @@ static func streak_bolt(world: Node3D, from: Vector3, to: Vector3, color: Color,
 		show.tween_callback(func() -> void: seg.visible = true)
 		# Each tip crackle / glow only lives while it is the leading edge.
 		show.tween_interval(delay / 3.0)
-		show.tween_callback(func() -> void:
-			if s < 2:
-				tip.queue_free()
-				tip_glow.queue_free())
+		show.tween_callback(
+			func() -> void:
+				if s < 2:
+					tip.queue_free()
+					tip_glow.queue_free()
+		)
 	var land := root.create_tween()
 	land.tween_interval(delay)
-	land.tween_callback(on_land)
+	land.tween_callback(
+		func() -> void:
+			if on_land.is_valid():
+				on_land.call()
+	)
 	# Flicker after landing, then fade.
 	for i: int in 4:
-		land.tween_callback(func() -> void:
-			for mi: MeshInstance3D in segs:
-				(mi.material_override as StandardMaterial3D).albedo_color.a = 0.35 if i % 2 == 0 else 1.0)
+		land.tween_callback(
+			func() -> void:
+				for mi: MeshInstance3D in segs:
+					(mi.material_override as StandardMaterial3D).albedo_color.a = 0.35 if i % 2 == 0 else 1.0
+		)
 		land.tween_interval(0.06)
-	land.tween_callback(func() -> void:
-		var fade := root.create_tween().set_parallel(true)
-		for mi: MeshInstance3D in segs:
-			fade.tween_property(mi.material_override, "albedo_color:a", 0.0, 0.18)
-		fade.chain().tween_callback(root.queue_free))
+	land.tween_callback(
+		func() -> void:
+			var fade := root.create_tween().set_parallel(true)
+			for mi: MeshInstance3D in segs:
+				fade.tween_property(mi.material_override, "albedo_color:a", 0.0, 0.18)
+			fade.chain().tween_callback(root.queue_free)
+	)

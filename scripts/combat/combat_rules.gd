@@ -48,17 +48,28 @@ const COUNTERS: Dictionary = {
 	&"lightning": &"water",
 }
 
+## From this many previous consecutive casts of one spell on (Echo 30% or less), a
+## spell keeps only its damage: no stagger, interrupt, shield break or statuses.
+const UTILITY_LOST_AT_REPEATS: int = 2
+
+## The attack spell cast a 4th time in a row (3 previous repeats) overloads its caster: a
+## backfire instead of a cast. Spamming one rune is a self-inflicted loss, not a loop.
+const ECHO_OVERLOAD_REPEATS: int = 3
+
 const REACTION_CONDUCT: StringName = &"conduct"
 const REACTION_SHATTER: StringName = &"shatter"
 
 
 ## Result of one hit landing on a wizard.
-class HitResult extends RefCounted:
+class HitResult:
+	extends RefCounted
 	var damage: float = 0.0
 	var blocked: bool = false
 	var perfect_parry: bool = false
 	var shield_broken: bool = false
 	var reactions: Array[StringName] = []
+	## False when Echo Decay stripped the spell's utility (stagger, statuses, shield break, reactions).
+	var utility: bool = true
 
 	## True when the hit's on-hit effects (statuses, stagger) apply.
 	func landed() -> bool:
@@ -89,23 +100,36 @@ static func reactions_for(spell: SpellData, target: WizardState) -> Array[String
 	return out
 
 
+## True when casting `spell` after `repeats` consecutive casts of itself backfires. Aegis is
+## exempt: it is a reaction, and its instability surcharge already limits it.
+static func echo_overload(spell: SpellData, repeats: int) -> bool:
+	return spell != null and spell.is_attack() and repeats >= ECHO_OVERLOAD_REPEATS
+
+
+## True when a spell cast after `repeats` consecutive casts of itself keeps its utility.
+static func keeps_utility(repeats: int) -> bool:
+	return repeats < UTILITY_LOST_AT_REPEATS
+
+
 ## Resolves a hit of `damage` (already scaled by cast_power and clash losses) on
-## target. Does not change any state.
-static func resolve_hit(damage: float, spell: SpellData, target: WizardState, overtime: bool) -> HitResult:
+## target. Does not change any state. utility = false (a spammed spell) turns off
+## shield breaking and reactions; the caller also skips statuses and stagger.
+static func resolve_hit(damage: float, spell: SpellData, target: WizardState, overtime: bool, utility: bool = true) -> HitResult:
 	var r := HitResult.new()
+	r.utility = utility
 	var dmg: float = damage
 	if target.barrier != null:
 		if target.barrier_age <= PERFECT_PARRY_WINDOW:
 			r.perfect_parry = true
 			return r
-		if spell.breaks_shields:
+		if spell.breaks_shields and utility:
 			r.shield_broken = true
 		else:
 			r.blocked = true
 
 	# A barrier that blocks the hit also stops its elemental reactions, as a
 	# perfect parry does. Shield breakers get through, reactions too.
-	if not r.blocked:
+	if not r.blocked and utility:
 		r.reactions = reactions_for(spell, target)
 		if r.reactions.has(REACTION_CONDUCT):
 			dmg *= CONDUCT_MULT

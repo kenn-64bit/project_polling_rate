@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_test_damage()
 	_test_barriers()
 	_test_clash()
+	_test_antispam()
 	print("[test_combat_rules] %d checks, %d failed -> %s" % [_checks, _failures, "PASS" if _failures == 0 else "FAIL"])
 	quit(0 if _failures == 0 else 1)
 
@@ -157,6 +158,64 @@ func _test_barriers() -> void:
 	var quake: CombatRules.HitResult = CombatRules.resolve_hit(12.0, earth, b, false)
 	_check(quake.shield_broken and quake.reactions.has(CombatRules.REACTION_SHATTER), "earth breaks aegis and shatters")
 	_near(quake.damage, 20.0, "shield breaker keeps the shatter bonus")
+
+
+## Anti-spam invariants (item 5): a spammed spell keeps no utility and overloads its caster.
+func _test_antispam() -> void:
+	var earth: SpellData = SpellRegistry.for_rune(&"earth")
+	var fire: SpellData = SpellRegistry.for_rune(&"fire")
+	var aegis: SpellData = SpellRegistry.for_rune(&"aegis")
+	_check(CombatRules.keeps_utility(0) and CombatRules.keeps_utility(1), "casts 1 and 2 keep their utility")
+	_check(not CombatRules.keeps_utility(2) and not CombatRules.keeps_utility(5), "from the 3rd consecutive cast on utility is gone")
+	# Spammed Earth (utility off) cannot break an Aegis, trigger Shatter or Conduct.
+	var t := WizardState.new(1)
+	t.raise_barrier(aegis, aegis.barrier_time)
+	t.tick(0.6)
+	var spam: CombatRules.HitResult = CombatRules.resolve_hit(1.2, earth, t, false, false)
+	_check(spam.blocked and not spam.shield_broken and not spam.utility, "spammed Earth is blocked by Aegis instead of breaking it")
+	var fresh: CombatRules.HitResult = CombatRules.resolve_hit(12.0, earth, t, false, true)
+	_check(fresh.shield_broken and fresh.utility, "a fresh Earth still breaks Aegis")
+	var burned := WizardState.new(1)
+	burned.add_status(WizardState.BURNED, 3.0)
+	var no_shatter: CombatRules.HitResult = CombatRules.resolve_hit(1.2, earth, burned, false, false)
+	_check(no_shatter.reactions.is_empty() and absf(no_shatter.damage - 1.2) < 0.001, "spammed Earth does not Shatter")
+	# Instability surcharge by consecutive repeats.
+	var e := EchoDecay.new()
+	var costs: Array[float] = []
+	for i: int in 5:
+		costs.append(e.cost_multiplier_for(&"earth"))
+		e.register(&"earth")
+	_check(costs == [1.0, 1.25, 1.6, 2.0, 2.0], "echo instability surcharge %s" % [costs])
+	_near(e.cost_multiplier_for(&"fire"), 1.0, "a different spell pays the normal cost")
+	# Echo Overload: the 4th attack in a row backfires; Aegis is exempt.
+	_check(not CombatRules.echo_overload(earth, 2) and CombatRules.echo_overload(earth, 3), "the 4th consecutive attack overloads")
+	_check(not CombatRules.echo_overload(aegis, 9) and not CombatRules.echo_overload(null, 9), "Aegis and null never overload")
+	# Simulated spam: Earth back to back (slow, with cooling between casts). It must lose its
+	# utility on the 3rd cast and overload on the 4th, whatever the cooling.
+	var w := WizardState.new(0)
+	var overloaded_at: int = -1
+	var utility_flags: Array[bool] = []
+	for i: int in 8:
+		var repeats: int = w.echo.repeats_of(earth.id)
+		if w.stability.zone() == StabilitySystem.Zone.BACKFIRE or CombatRules.echo_overload(earth, repeats):
+			overloaded_at = i
+			break
+		utility_flags.append(CombatRules.keeps_utility(repeats))
+		w.stability.add(earth.instability_cost * w.echo.cost_multiplier_for(earth.id))
+		w.echo.register(earth.id)
+		w.stability.tick(1.2)
+	_check(overloaded_at == 3, "Earth spammed every 1.2 s overloads on the 4th cast (got index %d)" % overloaded_at)
+	_check(utility_flags == [true, true, false], "spam loses utility on the 3rd cast (%s)" % [utility_flags])
+	# Variety is not punished: alternating spells never pay a surcharge.
+	var v := WizardState.new(0)
+	var alternating: float = 0.0
+	for i: int in 6:
+		var s: SpellData = fire if i % 2 == 0 else earth
+		alternating += v.echo.cost_multiplier_for(s.id)
+		v.echo.register(s.id)
+	_near(alternating, 6.0, "alternating spells never pay a surcharge")
+	# Tiny-damage spam never beats the 1 HP floor trick: 10% Earth is 1.2 damage, not a free lock.
+	_check(earth.damage * EchoDecay.MULTIPLIERS[3] < 2.0, "fully decayed Earth is weak (%.1f)" % (earth.damage * EchoDecay.MULTIPLIERS[3]))
 
 
 func _test_clash() -> void:

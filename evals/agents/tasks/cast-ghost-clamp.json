@@ -1,0 +1,10 @@
+{
+ "id": "cast-ghost-clamp",
+ "title": "Cast glyph popup has one compact size",
+ "status": "draft",
+ "start_commit": null,
+ "prompt": "After a cast, the rune ghost popup is sized from the player's stroke box and can cover the screen. Make it one fixed compact size (HudTheme.GHOST_SIZE points), centred in the drawing zone, fainter and shorter-lived. Add a test.",
+ "hidden_test": "evals/agents/hidden/ghost_clamp.gd",
+ "time_limit_s": 900,
+ "source": "2026-12-22 gameplay pass (Part 1); needs the parent commit of the real fix before it can run"
+}

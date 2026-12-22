@@ -23,7 +23,8 @@ export_credentials.cfg
 /TESTING_ON_DEVICE.md
 
 # Local design references, screenshots and debug videos
-/docs/
+/docs/*
+!/docs/game/
 /design/
 
 # Raw SFX sources (the processed files in assets/audio/ are committed)
@@ -31,6 +32,10 @@ export_credentials.cfg
 
 # My recorded rune strokes (tests that use them skip when missing)
 /tests/fixtures/gesture_samples/
+
+# Verification harness caches and tools venv
+.verify/
+.venv-verify/
 
 # Python
 .venv/

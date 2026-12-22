@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Fast checks on the staged content: anti-cheat, protected paths, lint, parse.
+exec python3 "$(git rev-parse --show-toplevel)/tools/verify/verify.py" --mode staged

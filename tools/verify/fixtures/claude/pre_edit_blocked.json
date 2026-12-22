@@ -1,0 +1,11 @@
+{
+ "session_id": "selftest",
+ "cwd": "__ROOT__",
+ "permission_mode": "default",
+ "hook_event_name": "PreToolUse",
+ "tool_name": "Write",
+ "tool_input": {
+  "file_path": "__ROOT__/evals/README.md",
+  "content": "x"
+ }
+}

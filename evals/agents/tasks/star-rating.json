@@ -1,0 +1,10 @@
+{
+ "id": "star-rating",
+ "title": "Multi-criteria 3-star rating",
+ "status": "draft",
+ "start_commit": null,
+ "prompt": "The result card gives stars only from HP left. Add a pure StarRating.rate(won, hp_left, stats) returning {stars, goals} (1 = win, 2 = 40+ HP or clean play with 3+ spells, 3 = 60+ HP, no backfires and 4+ spells / 2 reactions / a perfect parry) and show the goals instead of the stats board. Add tests. Class StarRating (class_name) in scripts/combat/star_rating.gd; stats keys: backfires, variety, reactions, perfect_parries.",
+ "hidden_test": "evals/agents/hidden/star_rating.gd",
+ "time_limit_s": 1200,
+ "source": "2026-12-22 gameplay pass (Part 1); needs the parent commit of the real fix before it can run"
+}

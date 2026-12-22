@@ -1,35 +1,26 @@
 class_name ResultOverlay
 extends Control
 ## End-of-match card (design 09 / 10): a hanging cloth card with stars
-## (VICTORY: by the HP you kept), the title (VICTORY! in gold, DEFEAT in pink,
+## (VICTORY: StarRating), the title (VICTORY! in gold, DEFEAT in pink,
 ## DRAW), how it ended ("Knockout · vs Apprentice AI" / "· 1v1 Local Wi-Fi"),
-## the striped You-vs-AI (or Rival) table, the duel time, the rank row (this
-## rank, the change, the next rank) with its bar and points, then HOME (wood)
-## and REMATCH / TRY AGAIN (gold). Lives on the duel's Overlays CanvasLayer and
+## the three star goals (what earned or missed each star), the duel time, the rank
+## row (this rank, the change, the next rank) with its bar and points, then HOME
+## (wood) and REMATCH / TRY AGAIN (gold). Lives on the duel's Overlays CanvasLayer and
 ## keeps processing while the tree is paused.
 
-signal rematch_pressed()
-signal home_pressed()
-
-## [label, stats key, is float]
-const STAT_ROWS: Array[Array] = [
-	["Spells cast", "casts", false],
-	["Damage dealt", "damage", true],
-	["Perfect parries", "perfect_parries", false],
-	["Blocks", "blocks", false],
-	["Backfires", "backfires", false],
-]
+signal rematch_pressed
+signal home_pressed
 
 ## Design 09 / 10, in points on the 390 x 844 reference (card centred).
 const CARD_X: float = 16.0
 const CARD_W: float = 358.0
 const POLE_Y: float = 96.0
-const CARD_BOTTOM: float = 644.0
-const TABLE := Rect2(40.0, 270.0, 310.0, 188.75)
-const ROW_TOP: float = 298.0
-const ROW_PITCH: float = 31.0
-const YOU_X: float = 253.75
-const AI_X: float = 309.5
+const CARD_BOTTOM: float = 556.0
+## Star goals box (3 rows) where the stats table used to be.
+const GOALS := Rect2(40.0, 272.0, 310.0, 102.0)
+const GOAL_PITCH: float = 33.0
+## The card sits this much lower than the 390 x 844 design centre (it is shorter now).
+const SHIFT_Y: float = 44.0
 const STRIPE: Color = Color("#4a2915")
 const YOU_COLOR: Color = Color("#8fb6ff")
 const AI_COLOR: Color = Color("#ffaaa5")
@@ -40,7 +31,7 @@ var _card: _Card
 var _stars: Array[_Star] = []
 var _title: Label
 var _reason: Label
-var _table: _Table
+var _goals: _Goals
 var _duration: Label
 var _rank_from: Label
 var _rank_delta: Label
@@ -74,33 +65,33 @@ func _ready() -> void:
 	_reason = UiKit.text("", u, 15.5, Color("#f0dcc0"), HORIZONTAL_ALIGNMENT_CENTER)
 	_reason.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_put(_reason, Rect2(16.0, 255.0, 358.0, 0.0), "base")
-	_table = _Table.new()
-	_table.u = u
-	_put(_table, TABLE)
+	_goals = _Goals.new()
+	_goals.u = u
+	_put(_goals, GOALS)
 	_duration = UiKit.text("", u, 13.5, HudTheme.SECONDARY, HORIZONTAL_ALIGNMENT_CENTER)
 	_duration.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_put(_duration, Rect2(16.0, 483.0, 358.0, 0.0), "base")
+	_put(_duration, Rect2(16.0, 396.0, 358.0, 0.0), "base")
 	_rank_from = _rank_label(HORIZONTAL_ALIGNMENT_LEFT)
-	_put(_rank_from, Rect2(40.0, 510.5, 310.0, 0.0), "base")
+	_put(_rank_from, Rect2(40.0, 424.0, 310.0, 0.0), "base")
 	_rank_delta = _rank_label(HORIZONTAL_ALIGNMENT_CENTER)
 	_rank_delta.add_theme_font_override("font", HudTheme.title_font())
 	_rank_delta.add_theme_color_override("font_color", HudTheme.GOLD_BUTTON)
-	_put(_rank_delta, Rect2(40.0, 510.5, 280.0, 0.0), "base")
+	_put(_rank_delta, Rect2(40.0, 424.0, 280.0, 0.0), "base")
 	_rank_to = _rank_label(HORIZONTAL_ALIGNMENT_RIGHT)
-	_put(_rank_to, Rect2(40.0, 510.5, 310.0, 0.0), "base")
+	_put(_rank_to, Rect2(40.0, 424.0, 310.0, 0.0), "base")
 	_rank_bar = _Bar.new()
 	_rank_bar.u = u
-	_put(_rank_bar, Rect2(38.0, 517.5, 314.0, 15.0))
+	_put(_rank_bar, Rect2(38.0, 431.0, 314.0, 15.0))
 	_rank_note = UiKit.text("", u, 13.5, HudTheme.SECONDARY, HORIZONTAL_ALIGNMENT_CENTER)
 	_rank_note.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_put(_rank_note, Rect2(16.0, 549.0, 358.0, 0.0), "base")
+	_put(_rank_note, Rect2(16.0, 462.0, 358.0, 0.0), "base")
 	_home = UiKit.wood_button("HOME", u, "", 58.5)
 	_home.add_theme_font_size_override("font_size", roundi(19.0 * u))
 	_home.pressed.connect(func() -> void: home_pressed.emit())
-	_put(_home, Rect2(40.0, 564.0, 103.75, 58.5))
+	_put(_home, Rect2(40.0, 478.0, 103.75, 58.5))
 	_rematch = UiKit.gold_button("REMATCH", u, "", 58.5)
 	_rematch.pressed.connect(func() -> void: rematch_pressed.emit())
-	_put(_rematch, Rect2(154.0, 564.0, 196.0, 58.5))
+	_put(_rematch, Rect2(154.0, 478.0, 196.0, 58.5))
 	resized.connect(_place)
 	visible = false
 
@@ -119,9 +110,11 @@ func _put(c: Control, r: Rect2, kind: String = "") -> void:
 
 func _place() -> void:
 	var u: float = _u
-	var origin := Vector2((size.x - HudTheme.REFERENCE_SIZE.x * u) * 0.5, size.y * 0.5 - HudTheme.REFERENCE_SIZE.y * u * 0.5)
-	var area := Rect2(Vector2(CARD_X - HudTheme.CLOTH_INSET, POLE_Y - HudTheme.FINIAL_RISE),
-		Vector2(CARD_W + HudTheme.CLOTH_INSET * 2.0, CARD_BOTTOM - POLE_Y + HudTheme.FINIAL_RISE))
+	var origin := Vector2((size.x - HudTheme.REFERENCE_SIZE.x * u) * 0.5, size.y * 0.5 - HudTheme.REFERENCE_SIZE.y * u * 0.5 + SHIFT_Y * u)
+	var area := Rect2(
+		Vector2(CARD_X - HudTheme.CLOTH_INSET, POLE_Y - HudTheme.FINIAL_RISE),
+		Vector2(CARD_W + HudTheme.CLOTH_INSET * 2.0, CARD_BOTTOM - POLE_Y + HudTheme.FINIAL_RISE)
+	)
 	_card.position = origin + area.position * u
 	_card.size = area.size * u
 	for it: Array in _placed:
@@ -145,13 +138,15 @@ func _place() -> void:
 func show_result(result: MatchTimer.Result, stats: Array[Dictionary]) -> void:
 	var title: String = "DRAW"
 	var color: Color = HudTheme.CREAM
-	var stars: int = 0
+	var won: bool = not result.is_draw() and result.winner == GameState.PLAYER
+	var hp: float = GameState.wizards[GameState.PLAYER].hp
+	var player_stats: Dictionary = stats[GameState.PLAYER] if GameState.PLAYER < stats.size() else {}
+	var rating: Dictionary = StarRating.rate(won, hp, player_stats)
+	var stars: int = int(rating["stars"])
 	if not result.is_draw():
-		if result.winner == GameState.PLAYER:
+		if won:
 			title = "VICTORY!"
 			color = HudTheme.GOLD_BUTTON
-			var hp: float = GameState.wizards[GameState.PLAYER].hp
-			stars = 3 if hp >= 70.0 else (2 if hp >= 35.0 else 1)
 		else:
 			title = "DEFEAT"
 			color = HudTheme.PINK_DEFEAT
@@ -163,7 +158,8 @@ func show_result(result: MatchTimer.Result, stats: Array[Dictionary]) -> void:
 		_reason.text = "%s · 1v1 Local Wi-Fi" % reason_text(result)
 	else:
 		_reason.text = "%s · vs %s AI" % [reason_text(result), GameState.tier_name(GameState.ai_tier)]
-	_fill_grid(stats)
+	_goals.goals = rating["goals"]
+	_goals.queue_redraw()
 	var seconds: int = roundi(result.duration)
 	_duration.text = "Duel time %d:%02d" % [seconds / 60, seconds % 60]
 	var p: ProfileData = SaveManager.profile
@@ -180,7 +176,10 @@ func show_result(result: MatchTimer.Result, stats: Array[Dictionary]) -> void:
 	visible = true
 	_place()
 	modulate.a = 0.0
-	create_tween().tween_property(self, "modulate:a", 1.0, 0.3)
+	position.y = 18.0 * _u
+	var reveal := create_tween().set_parallel(true)
+	reveal.tween_property(self, "modulate:a", 1.0, 0.3)
+	reveal.tween_property(self, "position:y", 0.0, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 static func reason_text(result: MatchTimer.Result) -> String:
@@ -212,26 +211,13 @@ func set_rematch_available(available: bool) -> void:
 		_rematch.text = "RIVAL LEFT"
 
 
-func _fill_grid(stats: Array[Dictionary]) -> void:
-	var rows: Array = []
-	for row: Array in STAT_ROWS:
-		var key: String = row[1]
-		var cells: Array[String] = []
-		for side: int in 2:
-			var value: Variant = stats[side].get(key, 0) if side < stats.size() else 0
-			cells.append(str(roundi(float(value))) if bool(row[2]) else str(int(value)))
-		rows.append([row[0], cells[0], cells[1]])
-	_table.other = "RIVAL" if GameState.is_lan() else "AI"
-	_table.rows = rows
-	_table.queue_redraw()
+## The goals as shown on the card (tests): [{text, met}].
+func goal_rows() -> Array:
+	return _goals.goals
 
 
-## Shown text of the table (tests): rows of [label, you, other].
-func table_rows() -> Array:
-	return _table.rows
-
-
-class _Card extends Control:
+class _Card:
+	extends Control
 	var u: float = 1.0
 
 	func _init() -> void:
@@ -242,7 +228,8 @@ class _Card extends Control:
 
 
 ## Star with a dark outline: gold when lit, dark brown when not.
-class _Star extends Control:
+class _Star:
+	extends Control
 	var u: float = 1.0
 	var lit: bool = true:
 		set(value):
@@ -265,47 +252,46 @@ class _Star extends Control:
 		draw_polyline(loop, outline, 2.5 * u, true)
 
 
-## The You-vs-AI table: header (YOU / AI), five 31 pt rows, every other one
-## striped darker. Positions in design points relative to TABLE.
-class _Table extends Control:
+## The three star goals: a striped rounded box, each row a check (met) or a dim dot (missed)
+## and the goal text. Positions in design points relative to GOALS.
+class _Goals:
+	extends Control
 	var u: float = 1.0
-	var rows: Array = []
-	var other: String = "AI"
+	var goals: Array = []
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		var origin: Vector2 = Vector2(40.0, 270.0)
 		var box := StyleBoxFlat.new()
 		box.bg_color = Color("#5a3319")
 		box.set_corner_radius_all(roundi(14.0 * u))
 		box.anti_aliasing = true
 		draw_style_box(box, Rect2(Vector2.ZERO, size))
-		var head: Font = HudTheme.tracked(HudTheme.title_bold(), roundi(11.5 * u), 0.08)
-		var hs: int = roundi(11.5 * u)
-		_center(head, "YOU", 253.75 - origin.x, 289.0 - origin.y, hs, HudTheme.LABEL)
-		_center(head, other, 309.5 - origin.x, 289.0 - origin.y, hs, HudTheme.LABEL)
 		var body: Font = HudTheme.body_font()
-		var num: Font = HudTheme.title_bold()
-		var fs: int = roundi(15.0 * u)
-		for i: int in rows.size():
-			var top: float = 298.0 + 31.0 * float(i) - origin.y
+		var fs: int = roundi(13.0 * u)
+		var pitch: float = GOAL_PITCH * u
+		var pad: float = (size.y - pitch * 3.0) * 0.5
+		for i: int in goals.size():
+			var top: float = pad + pitch * float(i)
 			if i % 2 == 1:
-				draw_rect(Rect2(Vector2(0.0, top * u), Vector2(size.x, 31.0 * u)), Color("#4a2915"))
-			var base: float = top + 19.0
-			var row: Array = rows[i]
-			draw_string(body, Vector2(12.5, base) * u, String(row[0]), HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, Color("#f6e6cf"))
-			_center(num, String(row[1]), 253.75 - origin.x, base + 1.0, fs, Color("#8fb6ff"))
-			_center(num, String(row[2]), 309.5 - origin.x, base + 1.0, fs, Color("#ffaaa5"))
-
-	func _center(f: Font, text: String, x: float, baseline: float, fs: int, color: Color) -> void:
-		var w: float = f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
-		draw_string(f, Vector2(x * u - w * 0.5, baseline * u), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, color)
+				draw_rect(Rect2(Vector2(0.0, top), Vector2(size.x, pitch)), Color("#4a2915"))
+			var met: bool = bool(goals[i]["met"])
+			var c := Vector2(22.0 * u, top + pitch * 0.5)
+			if met:
+				draw_circle(c, 9.0 * u, HudTheme.GOLD_BUTTON)
+				draw_polyline(
+					PackedVector2Array([c + Vector2(-4.0, 0.0) * u, c + Vector2(-1.0, 3.5) * u, c + Vector2(4.5, -3.5) * u]), Color("#2b1a0e"), 2.4 * u, true
+				)
+			else:
+				draw_arc(c, 8.0 * u, 0.0, TAU, 24, Color("#8a6a4a"), 1.8 * u, true)
+			var col: Color = Color("#f6e6cf") if met else Color("#b89c7c")
+			draw_string(body, Vector2(40.0 * u, top + pitch * 0.5 + fs * 0.35), String(goals[i]["text"]), HORIZONTAL_ALIGNMENT_LEFT, size.x - 48.0 * u, fs, col)
 
 
 ## Rank progress: a 15 pt groove with a gold fill.
-class _Bar extends Control:
+class _Bar:
+	extends Control
 	var u: float = 1.0
 	var value: float = 0.0:
 		set(v):
@@ -320,5 +306,6 @@ class _Bar extends Control:
 		HudTheme.draw_round_rect(self, r, HudTheme.GROOVE, r.size.y * 0.5, 2.5 * u, HudTheme.OUTLINE)
 		var inner: Rect2 = r.grow(-2.5 * u)
 		if value > 0.0:
-			HudTheme.draw_round_rect(self, Rect2(inner.position, Vector2(maxf(inner.size.x * value, inner.size.y), inner.size.y)),
-				HudTheme.GOLD_BUTTON, inner.size.y * 0.5)
+			HudTheme.draw_round_rect(
+				self, Rect2(inner.position, Vector2(maxf(inner.size.x * value, inner.size.y), inner.size.y)), HudTheme.GOLD_BUTTON, inner.size.y * 0.5
+			)

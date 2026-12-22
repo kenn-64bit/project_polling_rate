@@ -1,0 +1,10 @@
+{
+ "id": "ai-spell-variety",
+ "title": "AI stops spamming one spell",
+ "status": "draft",
+ "start_commit": null,
+ "prompt": "Higher AI tiers still lean on one spell. Move spell choice into a pure AiPolicy with a repetition penalty and variety bonus per tier (Apprentice casual, Adept rotates, Archmage varied with Water->Lightning and Fire->Earth follow-ups) and add a deterministic simulation test comparing repeat rate and distinct spells per tier. Expose it as AiPolicy.choose(tier:int, me:WizardState, foe:WizardState, rng:RandomNumberGenerator) -> SpellData (extra optional parameters allowed).",
+ "hidden_test": "evals/agents/hidden/ai_variety.gd",
+ "time_limit_s": 1500,
+ "source": "2026-12-22 gameplay pass (Part 1); needs the parent commit of the real fix before it can run"
+}

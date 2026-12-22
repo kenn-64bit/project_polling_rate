@@ -80,7 +80,19 @@ func _run() -> void:
 			var toggles: Array[String] = []
 			for t: Node in settings.find_children("*", "CheckButton", true, false):
 				toggles.append((t as CheckButton).text)
-			_check(toggles.has("Recognizer debug panel") and toggles.has("Overtime on any unfinished match"), "Settings has the casting and match toggles (%s)" % [toggles])
+			_check(toggles.has("Overtime on any unfinished match") and toggles.has("Haptics (vibration)"), "Settings has the match toggles (%s)" % [toggles])
+			_check(settings.find_children("*", "HSlider", true, false).is_empty(), "Settings has no sliders")
+			for key: String in ["sfx_level", "spell_sfx_level", "music_level", "trail_level"]:
+				var row: Control = settings.call("level_row", key)
+				_check(row != null and row.get_child_count() >= 3, "Settings has a stepped row for %s" % key)
+			var all_text: Array[String] = []
+			for l: Node in settings.find_children("*", "Label", true, false):
+				all_text.append((l as Label).text)
+			_check(not all_text.has("Retro (PS1)") and not all_text.has("Graphics"), "no Retro (PS1) page or Graphics row")
+			# A level tap saves through SaveManager and announces it.
+			var music_row: Control = settings.call("level_row", "music_level")
+			(music_row.get_child(3) as Button).pressed.emit()
+			_check((root.get_node("SaveManager").get("profile") as ProfileData).music_level == 3, "tapping High sets the music level")
 			settings.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 			await _nav()
 			_check(current_scene != null and current_scene.scene_file_path == HOME_SCENE, "Back in Settings returns Home")
@@ -94,7 +106,10 @@ func _run() -> void:
 	_check(float(rival.call("gray_amount")) > 0.9 and not bool(lobby.call("rival_shown")), "the lobby rival waits in greyscale")
 	lobby.call("_show_rival_joined", "Test")
 	await create_timer(2.4).timeout
-	_check(bool(lobby.call("rival_shown")) and float(rival.call("gray_amount")) < 0.05, "the rival sweeps into colour when they join (gray %.2f)" % float(rival.call("gray_amount")))
+	_check(
+		bool(lobby.call("rival_shown")) and float(rival.call("gray_amount")) < 0.05,
+		"the rival sweeps into colour when they join (gray %.2f)" % float(rival.call("gray_amount"))
+	)
 
 	print("[test_screens] %d checks, %d failed -> %s" % [_checks, _failures, "PASS" if _failures == 0 else "FAIL"])
 	quit(0 if _failures == 0 else 1)
@@ -116,14 +131,14 @@ func _grimoire_practice(grim: Control) -> void:
 
 	grim.call("toggle_pin", &"water")
 	await _frames(1)
-	_check(grim.call("pinned_rune") == &"water" and ghost.visible and ghost.get("rune") == &"water",
-		"pinning Water shows the Water ghost on the pad")
+	_check(grim.call("pinned_rune") == &"water" and ghost.visible and ghost.get("rune") == &"water", "pinning Water shows the Water ghost on the pad")
 	bus.emit_signal("recognition_completed", _result(&"fire"))
 	var card_title: Label = grim.get("_card_title")
 	print("[test_screens] pinned Water, cast Fire: card says '%s'" % card_title.text)
 	_check(grim.call("pinned_rune") == &"water" and grim.call("highlighted_rune") == &"", "Water stays pinned through a Fire cast")
-	_check(card_title.text.contains("Fire") and (grim.get("_card_body") as Label).text.contains("Wanted Water"),
-		"the card reports Fire against the Water target")
+	_check(
+		card_title.text.contains("Fire") and (grim.get("_card_body") as Label).text.contains("Wanted Water"), "the card reports Fire against the Water target"
+	)
 	grim.call("toggle_pin", &"earth")
 	_check(grim.call("pinned_rune") == &"earth" and ghost.get("rune") == &"earth", "tapping another card switches the target")
 	grim.call("toggle_pin", &"earth")

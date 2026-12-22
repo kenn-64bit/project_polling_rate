@@ -30,7 +30,11 @@ const FRUIT: Color = Color("f4a35c")
 
 # Wildflowers
 const FLOWERS: Array[Color] = [
-	Color("ff6b7a"), Color("ffd447"), Color("ffffff"), Color("f7a1d0"), Color("6f9cff"),
+	Color("ff6b7a"),
+	Color("ffd447"),
+	Color("ffffff"),
+	Color("f7a1d0"),
+	Color("6f9cff"),
 ]
 
 # Wizards
@@ -84,6 +88,16 @@ const OVERDRIVE_GOLD: Color = Color("e8a800")
 const OVERTIME_RED: Color = Color("d6283a")
 const HEAL_GREEN: Color = Color("2a9d5c")
 const DAMAGE_TEXT: Color = Color("fff1d6")
+## Floating text keeps a soft, translucent outline so it never dominates the arena.
+const FLOAT_OUTLINE: Color = Color(0.16, 0.12, 0.1, 0.55)
+const FLOAT_CALM: float = 0.22
+
+
+## A colour eased toward cream and slightly translucent, for floating combat text.
+static func calm(c: Color) -> Color:
+	var mixed: Color = c.lerp(UI_CREAM, FLOAT_CALM)
+	mixed.a = 0.92
+	return mixed
 
 
 static func stability_color(zone: int) -> Color:

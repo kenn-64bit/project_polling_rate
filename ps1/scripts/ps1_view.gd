@@ -11,8 +11,8 @@ extends Control
 @onready var cam: Camera3D = $World3D/Camera3D
 @onready var sun_rays: ColorRect = $World3D/Overlay3D/SunRays
 
-const SUN_EXPORT := Vector3(40, 36, -264) # the export's sun glow point (prototype HOME_RAYS)
-const SUN_WORLD := Vector3(40, 62, -264)   # home sun: the prototype HOME_RAYS point raised into open sky (the disc sat on the castle)
+const SUN_EXPORT := Vector3(40, 36, -264)  # the export's sun glow point (prototype HOME_RAYS)
+const SUN_WORLD := Vector3(40, 62, -264)  # home sun: the prototype HOME_RAYS point raised into open sky (the disc sat on the castle)
 var map_root: Node3D
 var map_id := ""
 
@@ -80,10 +80,8 @@ func _fit() -> void:
 	if s.x <= 0.0 or s.y <= 0.0:
 		return
 	# prototype resize(): the SHORT side gets the retro resolution (240 = classic), keep aspect.
-	var low := PS1Settings.world_low_res()
-	var sh := float(PS1Settings.low_res_short_side()) if low else minf(minf(s.x, s.y) * minf(DisplayServer.screen_get_scale(), 2.0), 1080.0)
-	var k := sh / minf(s.x, s.y)
-	present.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if low else CanvasItem.TEXTURE_FILTER_LINEAR
+	var k := float(PS1Settings.low_res_short_side()) / minf(s.x, s.y)
+	present.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var lw := int(round(s.x * k))
 	var lh := int(round(s.y * k))
 	vp.size = Vector2i(lw, lh)
@@ -91,5 +89,5 @@ func _fit() -> void:
 	RenderingServer.global_shader_parameter_set("ps1_snap_res", Vector2(round(s.x * kl), round(s.y * kl)))
 	var cam := vp.get_camera_3d()
 	if cam:
-		cam.fov = 56.0 if s.x < s.y else 40.0         # vertical FOV, keep_aspect = KEEP_HEIGHT
+		cam.fov = 56.0 if s.x < s.y else 40.0  # vertical FOV, keep_aspect = KEEP_HEIGHT
 		RenderingServer.global_shader_parameter_set("ps1_point_scale", lh / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)))

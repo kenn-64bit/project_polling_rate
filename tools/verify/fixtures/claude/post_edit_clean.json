@@ -1,0 +1,13 @@
+{
+ "session_id": "selftest",
+ "cwd": "__ROOT__",
+ "permission_mode": "default",
+ "hook_event_name": "PostToolUse",
+ "tool_name": "Edit",
+ "tool_input": {
+  "file_path": "__ROOT__/scripts/ok.gd"
+ },
+ "tool_response": {
+  "filePath": "__ROOT__/scripts/ok.gd"
+ }
+}

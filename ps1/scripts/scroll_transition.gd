@@ -12,6 +12,8 @@ const UNROLL_MS := 720.0
 const HOLD_MS := 520.0
 const ROLLUP_MS := 720.0
 const STAMP_MS := 340.0
+## A transition older than this is stuck (a freed tween, a failed scene load): released by force.
+const WATCHDOG_MS := 25000
 const BAY := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 const PAPER_PATH := "res://ps1/scroll/paper_720x1600.png"
 const SEAL_PATH := "res://ps1/scroll/wax_seal_512.png"
@@ -21,14 +23,12 @@ const FONT_PATH := "res://ps1/fonts/fredoka-latin-700-normal.woff2"
 signal revealed
 
 var busy := false
-var _dirty := true     # paper / sizes need rebuilding (built lazily on the next play: audit #3)
-var _pending := ""     # a forced go() that arrived while busy (audit #9)
-var _pending_title := ""
+var _dirty := true  # paper / sizes need rebuilding (built lazily on the next play: audit #3)
 var _p := 0.0
 var _stamp_ms := -1.0
 var _W := 1
 var _H := 1
-var _u := 1.0      # prototype "u" in low-res pixels
+var _u := 1.0  # prototype "u" in low-res pixels
 var _rh := 8
 
 var _root: Control
@@ -50,12 +50,12 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root.mouse_filter = Control.MOUSE_FILTER_STOP     # swallow taps while animating
+	_root.mouse_filter = Control.MOUSE_FILTER_STOP  # swallow taps while animating
 	add_child(_root)
 	_vp = SubViewport.new()
 	_vp.transparent_bg = true
 	_vp.disable_3d = true
-	_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED # only while playing (audit #3)
+	_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED  # only while playing (audit #3)
 	_root.add_child(_vp)
 	_present = TextureRect.new()
 	_present.texture = _vp.get_texture()
@@ -111,13 +111,33 @@ func _mark_dirty() -> void:
 
 ## Page change under the scroll: swaps to `path` while the paper covers the screen.
 ## `force` (network-driven swaps such as the LAN DUEL_START): if a transition is already running,
-## the swap is queued and plays right after it instead of being dropped.
+## the swap is queued (latest wins) and plays right after it instead of being dropped.
+## An unknown path is refused up front, so a typo can never leave the screen covered.
 func go(path: String, title: String, force := false) -> void:
-	if busy and force:
-		_pending = path
-		_pending_title = title
+	if not ResourceLoader.exists(path):
+		push_warning("ScrollTransition: scene %s does not exist" % path)
 		return
-	play(title, func() -> void: get_tree().change_scene_to_file(path))
+	_request(
+		title,
+		func() -> void:
+			var err: Error = get_tree().change_scene_to_file(path)
+			if err != OK:
+				push_warning("ScrollTransition: change_scene_to_file(%s) failed (%d)" % [path, err]),
+		force
+	)
+
+
+## Plays the page transition and reloads the current scene while covered (rematch, restart),
+## so a restart looks like every other page change instead of a hard cut.
+func reload(title: String, force := false) -> void:
+	_request(
+		title,
+		func() -> void:
+			var err: Error = get_tree().reload_current_scene()
+			if err != OK:
+				push_warning("ScrollTransition: reload_current_scene failed (%d)" % err),
+		force
+	)
 
 
 ## Battle page title: the arena map's name (prototype nav(): MAPS[MAP][0]).
@@ -125,10 +145,48 @@ func duel_title() -> String:
 	return PS1Settings.map_name(PS1Settings.current_arena())
 
 
+## Plays the transition with `on_covered` run while the paper covers the screen.
 func play(title: String, on_covered: Callable) -> void:
+	_request(title, on_covered, false)
+
+
+## Latest forced request while busy; plays when the running transition has revealed.
+var _queued: Dictionary = {}
+## Bumped by every start and by cancel(): an old coroutine that wakes up sees a different
+## generation and quits without touching the state.
+var _gen := 0
+var _started_ms := 0
+
+
+func _request(title: String, on_covered: Callable, force: bool) -> void:
 	if busy:
-		return
+		if force:
+			_queued = {"title": title, "covered": on_covered}
+		return  # a normal tap while a page is turning is swallowed (the paper blocks input anyway)
+	_play(title, on_covered)
+
+
+## Releases everything at once: the paper is hidden and busy is false again. Used by the
+## watchdog and when a scene change makes the running coroutine meaningless.
+func cancel() -> void:
+	_gen += 1
+	_queued = {}
+	busy = false
+	_stamp_ms = -1.0
+	visible = false
+	if _vp:
+		_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+
+func _alive(gen: int) -> bool:
+	return gen == _gen and is_inside_tree()
+
+
+func _play(title: String, on_covered: Callable) -> void:
 	busy = true
+	_gen += 1
+	var gen := _gen
+	_started_ms = Time.get_ticks_msec()
 	if _dirty:
 		_dirty = false
 		_rebuild()
@@ -138,36 +196,47 @@ func play(title: String, on_covered: Callable) -> void:
 	_stamp_ms = -1.0
 	_set_p(0.0)
 	visible = true
-	var reduced := false   # wire to an accessibility setting if the game has one (prototype: prefers-reduced-motion)
+	var reduced := false  # wire to an accessibility setting if the game has one (prototype: prefers-reduced-motion)
 	var tw := create_tween()
 	tw.tween_method(_set_p, 0.0, 1.0, (120.0 if reduced else UNROLL_MS) / 1000.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	await tw.finished
-	on_covered.call()
+	if not _alive(gen):
+		return
+	if on_covered.is_valid():
+		on_covered.call()
 	# The new page's first frames can be long (scene load, first-use shader compiles: >1 s
 	# measured on desktop). The prototype's swap is instant, so start the stamp once frames are
 	# steady again and count the hold in capped frame time; otherwise one hitch eats the hold.
 	var waited := 0
 	await get_tree().process_frame
+	if not _alive(gen):
+		return
 	while get_process_delta_time() > 0.1 and waited < 3000:
 		var t := Time.get_ticks_msec()
 		await get_tree().process_frame
+		if not _alive(gen):
+			return
 		waited += Time.get_ticks_msec() - t
 	_stamp_ms = Time.get_ticks_msec() - (400.0 if reduced else 0.0)
 	var held := 0.0
 	while held < (60.0 if reduced else HOLD_MS) / 1000.0:
 		await get_tree().process_frame
+		if not _alive(gen):
+			return
 		held += minf(get_process_delta_time(), 0.05)
 	tw = create_tween()
 	tw.tween_method(_set_p, 1.0, 0.0, (120.0 if reduced else ROLLUP_MS) / 1000.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	await tw.finished
+	if not _alive(gen):
+		return
 	visible = false
 	_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_stamp_ms = -1.0
 	busy = false
-	if _pending != "":
-		var path := _pending
-		_pending = ""
-		go(path, _pending_title)
+	if not _queued.is_empty():
+		var next: Dictionary = _queued
+		_queued = {}
+		_play(String(next["title"]), next["covered"])
 		return
 	revealed.emit()
 
@@ -178,6 +247,11 @@ func _set_p(v: float) -> void:
 
 
 func _process(_dt: float) -> void:
+	if busy and Time.get_ticks_msec() - _started_ms > WATCHDOG_MS:
+		push_warning("ScrollTransition: watchdog released a stuck transition")
+		cancel()
+		revealed.emit()
+		return
 	if visible:
 		_layout()
 
@@ -225,9 +299,7 @@ func _rebuild() -> void:
 	var screen := get_viewport().get_visible_rect().size
 	if screen.x <= 0.0:
 		return
-	var ps1 := PS1Settings.scroll_low_res()
-	var sh := float(PS1Settings.low_res_short_side()) if ps1 else minf(screen.x, screen.y)
-	var k := sh / minf(screen.x, screen.y)
+	var k := float(PS1Settings.low_res_short_side()) / minf(screen.x, screen.y)
 	_W = int(round(screen.x * k))
 	_H = int(round(screen.y * k))
 	_vp.size = Vector2i(_W, _H)
@@ -244,8 +316,7 @@ func _rebuild() -> void:
 		cw = int(round(ch * aspect))
 	img = img.get_region(Rect2i((img.get_width() - cw) / 2, (img.get_height() - ch) / 2, cw, ch))
 	img.resize(_W, _H, Image.INTERPOLATE_LANCZOS)
-	if ps1:
-		_crush(img, false)
+	_crush(img, false)
 	_paper.texture = ImageTexture.create_from_image(img)
 	_paper.size = Vector2(_W, _H)
 	# seal sprite + silhouette shadow
@@ -253,8 +324,7 @@ func _rebuild() -> void:
 	var s_img: Image = (load(SEAL_PATH) as Texture2D).get_image()
 	s_img.convert(Image.FORMAT_RGBA8)
 	s_img.resize(n, n, Image.INTERPOLATE_LANCZOS)
-	if ps1:
-		_crush(s_img, true)
+	_crush(s_img, true)
 	var shadow := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	for y in n:
 		for x in n:
@@ -264,7 +334,7 @@ func _rebuild() -> void:
 	_seal_shadow.texture = ImageTexture.create_from_image(shadow)
 	_seal.size = Vector2(n, n)
 	_seal_shadow.size = Vector2(n, n)
-	(_roll.material as ShaderMaterial).set_shader_parameter("quantize", 1.0 if ps1 else 0.0)
+	(_roll.material as ShaderMaterial).set_shader_parameter("quantize", 1.0)
 	# crisp label metrics use CSS-style units in screen pixels
 	var U := minf(screen.x * 0.01, screen.y * 0.0045)
 	_label.add_theme_font_size_override("font_size", int(round(5.6 * U)))

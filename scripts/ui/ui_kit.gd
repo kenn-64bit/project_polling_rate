@@ -29,12 +29,18 @@ static func draw_cloth(canvas: CanvasItem, area: Vector2, u: float, docked: bool
 	box.anti_aliasing = true
 	canvas.draw_style_box(box, cloth)
 	# Stitching: dashed inner border 7 pt in (no bottom edge when docked).
-	var stitch: Rect2 = cloth.grow_individual(-7.0 * u, -(HudTheme.POLE_HEIGHT - HudTheme.CLOTH_TOP + 5.0) * u, -7.0 * u,
-		0.0 if docked else -7.0 * u)
+	var stitch: Rect2 = cloth.grow_individual(-7.0 * u, -(HudTheme.POLE_HEIGHT - HudTheme.CLOTH_TOP + 5.0) * u, -7.0 * u, 0.0 if docked else -7.0 * u)
 	var dash: float = HudTheme.STITCH_DASH * u
 	if docked:
-		HudTheme.draw_dashed(canvas, PackedVector2Array([Vector2(stitch.position.x, area.y), stitch.position,
-			Vector2(stitch.end.x, stitch.position.y), Vector2(stitch.end.x, area.y)]), HudTheme.STITCH, 1.5 * u, dash, dash * 0.6, false)
+		HudTheme.draw_dashed(
+			canvas,
+			PackedVector2Array([Vector2(stitch.position.x, area.y), stitch.position, Vector2(stitch.end.x, stitch.position.y), Vector2(stitch.end.x, area.y)]),
+			HudTheme.STITCH,
+			1.5 * u,
+			dash,
+			dash * 0.6,
+			false
+		)
 	else:
 		HudTheme.draw_dashed(canvas, HudTheme.rounded_rect_points(stitch, 4.0 * u), HudTheme.STITCH, 1.5 * u, dash, dash * 0.6, true)
 	# Pole from knob to knob, tabs over it, gold knobs (touching the screen
@@ -62,8 +68,9 @@ static func draw_cloth(canvas: CanvasItem, area: Vector2, u: float, docked: bool
 		canvas.draw_circle(c, knob_r, HudTheme.FINIAL_BORDER)
 		canvas.draw_circle(c, knob_r - 1.5 * u, HudTheme.FINIAL_COLOR)
 	var pad: Vector4 = HudTheme.BANNER_PAD * u
-	return Rect2(stitch.position + Vector2(pad.w, pad.x),
-		Vector2(stitch.size.x - pad.w - pad.y, stitch.size.y - pad.x - (bottom_pad + pad.z if docked else pad.z)))
+	return Rect2(
+		stitch.position + Vector2(pad.w, pad.x), Vector2(stitch.size.x - pad.w - pad.y, stitch.size.y - pad.x - (bottom_pad + pad.z if docked else pad.z))
+	)
 
 
 ## Height the cloth adds around content of height `h` (pole, tabs, padding).
@@ -116,7 +123,9 @@ static func _button(text: String, u: float, kind: Kind, icon: String, height: fl
 	b.add_theme_stylebox_override("hover", _style(fill.lightened(0.06), colors[1], colors[3], kind, u, false))
 	b.add_theme_stylebox_override("pressed", _style(fill.darkened(0.06), colors[1], colors[3], kind, u, true))
 	b.add_theme_stylebox_override("hover_pressed", _style(fill.darkened(0.06), colors[1], colors[3], kind, u, true))
-	b.add_theme_stylebox_override("disabled", _style(fill.lerp(Color(0.5, 0.5, 0.5), 0.55), colors[1].lerp(Color(0.3, 0.3, 0.3), 0.5), colors[3], kind, u, false))
+	b.add_theme_stylebox_override(
+		"disabled", _style(fill.lerp(Color(0.5, 0.5, 0.5), 0.55), colors[1].lerp(Color(0.3, 0.3, 0.3), 0.5), colors[3], kind, u, false)
+	)
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	if icon != "":
 		var ic := UiIcon.new()
@@ -149,7 +158,7 @@ static func _draw_face_detail(b: Button, kind: Kind, u: float) -> void:
 		box.set_border_width_all(roundi(2.0 * u))
 		box.border_color = HudTheme.WOOD_RIM
 	else:
-		return # gold / red: the shared gloss (top light + gradient) does it
+		return  # gold / red: the shared gloss (top light + gradient) does it
 	b.draw_style_box(box, face)
 
 
@@ -187,8 +196,9 @@ static func _style(fill: Color, shadow: Color, rim: Color, kind: Kind, u: float,
 
 
 ## Round icon button (44-56 pt): dark wood with a gold rim, or `fill`.
-static func round_icon_button(icon: String, u: float, diameter: float = 48.0, fill: Color = HudTheme.WOOD_BUTTON,
-		rim: Color = HudTheme.WOOD_RIM, icon_color: Color = HudTheme.WOOD_TEXT) -> Button:
+static func round_icon_button(
+	icon: String, u: float, diameter: float = 48.0, fill: Color = HudTheme.WOOD_BUTTON, rim: Color = HudTheme.WOOD_RIM, icon_color: Color = HudTheme.WOOD_TEXT
+) -> Button:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2.ONE * maxf(diameter, HudTheme.MIN_TOUCH) * u
@@ -272,8 +282,9 @@ static func title(text: String, u: float, size_pt: float = HudTheme.TITLE_FONT, 
 
 
 ## Body / label text on cloth.
-static func text(text_value: String, u: float, size_pt: float = HudTheme.BODY_FONT, color: Color = HudTheme.SECONDARY,
-		align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+static func text(
+	text_value: String, u: float, size_pt: float = HudTheme.BODY_FONT, color: Color = HudTheme.SECONDARY, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT
+) -> Label:
 	var l := Label.new()
 	l.text = text_value
 	l.horizontal_alignment = align
@@ -334,126 +345,65 @@ static func _draw_check(c: Button, u: float, box_left: bool) -> void:
 	if c.button_pressed:
 		HudTheme.draw_round_rect(c, r, HudTheme.GOLD_BUTTON, 3.0 * u)
 		var ink := Color("#3a3a3a")
-		var pts := PackedVector2Array([r.position + Vector2(0.24, 0.52) * side, r.position + Vector2(0.43, 0.72) * side,
-			r.position + Vector2(0.78, 0.28) * side])
+		var pts := PackedVector2Array(
+			[r.position + Vector2(0.24, 0.52) * side, r.position + Vector2(0.43, 0.72) * side, r.position + Vector2(0.78, 0.28) * side]
+		)
 		c.draw_polyline(pts, ink, 3.2 * u, true)
 	else:
 		HudTheme.draw_round_rect(c, r, Color.WHITE, 3.0 * u, 1.0 * u, Color(0.0, 0.0, 0.0, 0.25))
 
 
-## Chunky slider (phone-friendly): a 14 pt dark inset track with a thin rim,
-## a gold fill with a light top, and a 30 pt glossy gold knob with a shadow.
-## Give the HSlider at least 44 pt of height for the touch row.
-static func style_slider(sl: HSlider, u: float) -> void:
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color("#241309")
-	track.set_border_width_all(maxi(1, roundi(1.5 * u)))
-	track.border_color = Color("#6b4428")
-	track.set_corner_radius_all(roundi(7.0 * u))
-	track.content_margin_top = 7.0 * u
-	track.content_margin_bottom = 7.0 * u
-	track.anti_aliasing = true
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = HudTheme.GOLD_BUTTON
-	fill.set_border_width_all(maxi(1, roundi(1.5 * u)))
-	fill.border_color = HudTheme.GOLD_SHADOW
-	fill.border_width_top = maxi(1, roundi(3.0 * u))
-	fill.border_color = HudTheme.GOLD_SHADOW
-	fill.set_corner_radius_all(roundi(7.0 * u))
-	fill.anti_aliasing = true
-	sl.add_theme_stylebox_override("slider", track)
-	sl.add_theme_stylebox_override("grabber_area", fill)
-	sl.add_theme_stylebox_override("grabber_area_highlight", fill)
-	var knob: Texture2D = _knob_texture(roundi(30.0 * u), false)
-	sl.add_theme_icon_override("grabber", knob)
-	sl.add_theme_icon_override("grabber_highlight", _knob_texture(roundi(30.0 * u), true))
-	sl.add_theme_icon_override("grabber_disabled", knob)
-	sl.focus_mode = Control.FOCUS_NONE
-
-
-## Glossy gold knob: soft shadow below, dark rim, gold body, light top.
-static func _knob_texture(d: int, pressed: bool) -> Texture2D:
-	var key: String = "knob:%d:%s" % [d, pressed]
-	if _circles.has(key):
-		return _circles[key]
-	var pad: int = maxi(roundi(d * 0.15), 2)
-	var size: int = d + pad * 2
-	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
-	var r: float = d * 0.5
-	var c := Vector2(size * 0.5, size * 0.5 - pad * 0.3)
-	var gold: Color = HudTheme.GOLD_BUTTON.lightened(0.08 if pressed else 0.0)
-	for y: int in size:
-		for x: int in size:
-			var p := Vector2(x + 0.5, y + 0.5)
-			var out := Color(0, 0, 0, 0)
-			# Shadow.
-			var sd: float = (p - c - Vector2(0.0, pad * 0.7)).length()
-			var sa: float = clampf((r + pad * 0.6 - sd) / (pad * 1.2), 0.0, 1.0) * 0.35
-			out = Color(0, 0, 0, sa)
-			var dist: float = (p - c).length()
-			var a: float = clampf(r - dist + 0.5, 0.0, 1.0)
-			if a > 0.0:
-				var col: Color
-				if dist > r - maxf(d * 0.09, 1.5):
-					col = HudTheme.GOLD_SHADOW # rim
-				else:
-					var t: float = (p.y - (c.y - r)) / (2.0 * r)
-					col = gold.lerp(Color.WHITE, clampf(0.45 - t, 0.0, 0.45)).lerp(gold.darkened(0.18), clampf(t - 0.6, 0.0, 0.4))
-				out = out.blend(Color(col, a))
-			img.set_pixel(x, y, out)
-	var tex := ImageTexture.create_from_image(img)
-	_circles[key] = tex
-	return tex
-
-
-static var _circles: Dictionary = {}
-
-
-static func _circle_texture(d: int, color: Color) -> Texture2D:
-	var key: String = "%d:%s" % [d, color.to_html()]
-	if _circles.has(key):
-		return _circles[key]
-	d = maxi(d, 2)
-	var img := Image.create(d, d, false, Image.FORMAT_RGBA8)
-	var r: float = d * 0.5
-	for y: int in d:
-		for x: int in d:
-			var dist: float = Vector2(x + 0.5 - r, y + 0.5 - r).length()
-			img.set_pixel(x, y, Color(color, clampf(r - dist + 0.5, 0.0, 1.0)))
-	var tex := ImageTexture.create_from_image(img)
-	_circles[key] = tex
-	return tex
-
-
-## Slider row: icon + label above an HSlider (0..1).
-static func slider(text_value: String, icon: String, u: float, value: float) -> Array:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", roundi(4.0 * u))
+## Stepped choice (Off / Low / Med / High): a row of touch segments, each at least MIN_TOUCH pt
+## tall; the chosen one is gold. Replaces the old sliders. on_change gets the new index.
+static func segmented(options: Array, selected: int, u: float, on_change: Callable, font_pt: float = 13.5) -> HBoxContainer:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", roundi(8.0 * u))
-	box.add_child(row)
-	var ic := UiIcon.new()
-	ic.kind = icon
-	ic.color = HudTheme.LABEL
-	ic.custom_minimum_size = Vector2.ONE * 18.0 * u
-	row.add_child(ic)
-	row.add_child(text(text_value, u, 15.0, HudTheme.CREAM))
-	var s := HSlider.new()
-	s.min_value = 0.0
-	s.max_value = 1.0
-	s.step = 0.05
-	s.value = value
-	s.focus_mode = Control.FOCUS_NONE
-	s.custom_minimum_size = Vector2(0.0, 32.0 * u)
-	box.add_child(s)
-	return [box, s]
+	row.add_theme_constant_override("separation", roundi(4.0 * u))
+	var group := ButtonGroup.new()
+	for i: int in options.size():
+		var b := Button.new()
+		b.text = str(options[i])
+		b.toggle_mode = true
+		b.button_group = group
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0.0, HudTheme.MIN_TOUCH * u)
+		b.add_theme_font_override("font", HudTheme.title_bold())
+		b.add_theme_font_size_override("font_size", roundi(font_pt * u))
+		for state: String in ["font_color", "font_hover_color", "font_focus_color"]:
+			b.add_theme_color_override(state, HudTheme.CREAM)
+		for state: String in ["font_pressed_color", "font_hover_pressed_color"]:
+			b.add_theme_color_override(state, Color("#3a2a14"))
+		var off: StyleBoxFlat = _segment_style(Color("#3d2412"), u)
+		var on: StyleBoxFlat = _segment_style(HudTheme.GOLD_BUTTON, u)
+		for state: String in ["normal", "hover", "disabled"]:
+			b.add_theme_stylebox_override(state, off)
+		for state: String in ["pressed", "hover_pressed"]:
+			b.add_theme_stylebox_override(state, on)
+		b.set_pressed_no_signal(i == selected)
+		b.pressed.connect(
+			func() -> void:
+				EventBus.ui_clicked.emit()
+				on_change.call(i)
+		)
+		row.add_child(b)
+	return row
+
+
+static func _segment_style(fill: Color, u: float) -> StyleBoxFlat:
+	var st := StyleBoxFlat.new()
+	st.bg_color = fill
+	st.set_corner_radius_all(roundi(10.0 * u))
+	st.set_border_width_all(maxi(1, roundi(1.5 * u)))
+	st.border_color = HudTheme.OUTLINE
+	st.anti_aliasing = true
+	return st
 
 
 # --- Button gloss: light line on top, soft vertical gradient, drop shadow ----------
 
-const GLOSS_TOP: float = 0.24     ## white at the top edge of the face
+const GLOSS_TOP: float = 0.24  ## white at the top edge of the face
 const GLOSS_BOTTOM: float = 0.14  ## black at the bottom edge of the face
-const GLOSS_LINE: float = 0.55    ## the thin light along the top rim
+const GLOSS_LINE: float = 0.55  ## the thin light along the top rim
 const SOFT_SHADOW: Color = Color(0.0, 0.0, 0.0, 0.28)
 
 
@@ -485,17 +435,24 @@ static func _soft_shadow(s: StyleBoxFlat, u: float, pressed: bool) -> void:
 static func _gloss_button(b: Button, u: float) -> void:
 	var state: String = "normal"
 	match b.get_draw_mode():
-		BaseButton.DRAW_PRESSED: state = "pressed"
-		BaseButton.DRAW_HOVER: state = "hover"
-		BaseButton.DRAW_HOVER_PRESSED: state = "hover_pressed"
-		BaseButton.DRAW_DISABLED: state = "disabled"
+		BaseButton.DRAW_PRESSED:
+			state = "pressed"
+		BaseButton.DRAW_HOVER:
+			state = "hover"
+		BaseButton.DRAW_HOVER_PRESSED:
+			state = "hover_pressed"
+		BaseButton.DRAW_DISABLED:
+			state = "disabled"
 	var st: StyleBox = b.get_theme_stylebox(state)
 	if not (st is StyleBoxFlat) or not (st as StyleBoxFlat).draw_center:
 		return
 	var f: StyleBoxFlat = st
-	var rect := Rect2(-f.expand_margin_left, -f.expand_margin_top,
+	var rect := Rect2(
+		-f.expand_margin_left,
+		-f.expand_margin_top,
 		b.size.x + f.expand_margin_left + f.expand_margin_right,
-		b.size.y + f.expand_margin_top + f.expand_margin_bottom - f.border_width_bottom)
+		b.size.y + f.expand_margin_top + f.expand_margin_bottom - f.border_width_bottom
+	)
 	var pressed: bool = state.contains("pressed")
 	draw_gloss(b, rect, float(f.corner_radius_top_left), u, pressed, b.disabled)
 
@@ -508,8 +465,11 @@ static func draw_gloss(ci: CanvasItem, rect: Rect2, radius: float, u: float, pre
 	radius = minf(radius, minf(rect.size.x, rect.size.y) * 0.5)
 	var pts := PackedVector2Array()
 	var corners: Array[Vector2] = [
-		rect.position + Vector2(rect.size.x - radius, radius), rect.position + Vector2(rect.size.x - radius, rect.size.y - radius),
-		rect.position + Vector2(radius, rect.size.y - radius), rect.position + Vector2(radius, radius)]
+		rect.position + Vector2(rect.size.x - radius, radius),
+		rect.position + Vector2(rect.size.x - radius, rect.size.y - radius),
+		rect.position + Vector2(radius, rect.size.y - radius),
+		rect.position + Vector2(radius, radius)
+	]
 	var start: Array[float] = [-PI * 0.5, 0.0, PI * 0.5, PI]
 	for i: int in 4:
 		for j: int in 9:

@@ -1,0 +1,5 @@
+# Repo style: long UI lines are normal here, and class-definitions-order fights the
+# signal / const / var layout used across the code base (200+ existing hits).
+max-line-length: 160
+disable:
+- class-definitions-order

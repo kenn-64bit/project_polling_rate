@@ -1,0 +1,10 @@
+{
+ "id": "earth-utility-decay",
+ "title": "Spammed spells keep their utility",
+ "status": "draft",
+ "start_commit": null,
+ "prompt": "Players can spam Earth after Echo Decay has cut it to 1 damage and still stagger, interrupt and break shields every time. Fix the anti-spam rules so a spell cast 3+ times in a row keeps only plain damage (no stagger, interrupt, shield break, statuses or reactions) and the 4th attack in a row backfires. Aegis is exempt from the overload. Add unit tests.",
+ "hidden_test": "evals/agents/hidden/earth_utility.gd",
+ "time_limit_s": 900,
+ "source": "2026-12-22 gameplay pass (Part 1); needs the parent commit of the real fix before it can run"
+}

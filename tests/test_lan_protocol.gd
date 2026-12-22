@@ -24,7 +24,7 @@ func _protocol() -> void:
 		[LanProtocol.Msg.CAST_REQ, "fire"],
 		[LanProtocol.Msg.CHANNEL_START, 1, "water", 0.25, 0.6, true],
 		[LanProtocol.Msg.PROJ_POP, 3, Vector3(1, 2, 3), Color.RED, 24],
-		[LanProtocol.Msg.HIT_EVENT, 0, 12.5, "conduct", "lightning", false, false, false, ["conduct"]],
+		[LanProtocol.Msg.HIT_EVENT, 0, 12.5, "conduct", "lightning", false, false, false, ["conduct"], true],
 		[LanProtocol.Msg.MATCH_END, 1, "ko", 63.2, [{"casts": 4}, {"casts": 7}]],
 		[LanProtocol.Msg.SNAPSHOT, 9, 2, 61.5, {"hp": 80.0}, {"hp": 55.0}, [[1, 0.4]]],
 		[LanProtocol.Msg.REMATCH_READY],
@@ -43,7 +43,7 @@ func _protocol() -> void:
 		"string id": ["CAST_REQ", "fire"],
 		"empty": [],
 		"side out of range": [LanProtocol.Msg.BACKFIRE, 5],
-		"negative side": [LanProtocol.Msg.HIT_EVENT, -1, 12.5, "", "fire", false, false, false, []],
+		"negative side": [LanProtocol.Msg.HIT_EVENT, -1, 12.5, "", "fire", false, false, false, [], true],
 		"winner out of range": [LanProtocol.Msg.MATCH_END, 3, "ko", 10.0, []],
 		"bad snapshot phase": [LanProtocol.Msg.SNAPSHOT, 1, 9, 60.0, {}, {}, []],
 		"bad projectile side": [LanProtocol.Msg.PROJ_SPAWN, 1, 2, "fire", 1.0, 1.0],
@@ -85,21 +85,33 @@ func _addresses() -> void:
 		{"name": "swlan0", "addresses": ["192.168.226.231", "192.168.226.1"]},
 	]
 	_check(LanDiscovery.hotspot_ip(ifaces) == "192.168.226.1", "hotspot interface address ending in .1 (%s)" % LanDiscovery.hotspot_ip(ifaces))
-	_check(LanDiscovery.hotspot_ip([{"name": "ap0", "addresses": ["10.20.30.40"]}, {"name": "wlan0", "addresses": ["192.168.1.1"]}]) == "10.20.30.40", "any LAN address on ap0 beats Wi-Fi")
-	_check(LanDiscovery.hotspot_ip([{"name": "wlan0", "addresses": ["192.168.1.12"]}, {"name": "lo", "addresses": ["127.0.0.1"]}]) == "192.168.1.12", "no hotspot interface -> best_local_ip")
+	_check(
+		LanDiscovery.hotspot_ip([{"name": "ap0", "addresses": ["10.20.30.40"]}, {"name": "wlan0", "addresses": ["192.168.1.1"]}]) == "10.20.30.40",
+		"any LAN address on ap0 beats Wi-Fi"
+	)
+	_check(
+		LanDiscovery.hotspot_ip([{"name": "wlan0", "addresses": ["192.168.1.12"]}, {"name": "lo", "addresses": ["127.0.0.1"]}]) == "192.168.1.12",
+		"no hotspot interface -> best_local_ip"
+	)
 	var probes: PackedStringArray = LanDiscovery.probe_targets(PackedStringArray(["192.168.120.45", "127.0.0.1"]), true)
-	_check(probes.has("192.168.120.1") and probes.has("192.168.43.1") and probes.has("127.0.0.1"), "probes the .1 gateway, common gateways and loopback (%s)" % probes)
+	_check(
+		probes.has("192.168.120.1") and probes.has("192.168.43.1") and probes.has("127.0.0.1"),
+		"probes the .1 gateway, common gateways and loopback (%s)" % probes
+	)
 	var host_probes: PackedStringArray = LanDiscovery.probe_targets(PackedStringArray(["192.168.43.1"]), false)
 	_check(not host_probes.has("192.168.43.1") and not host_probes.has("127.0.0.1"), "never probes its own address; no loopback in release")
 	var casts: PackedStringArray = LanDiscovery.broadcast_targets(PackedStringArray(["192.168.43.1", "10.1.2.3", "127.0.0.1"]))
-	_check(casts.has("255.255.255.255") and casts.has("192.168.43.255") and casts.has("10.1.2.255") and casts.size() == 3, "beacons to global and /24 broadcasts (%s)" % casts)
+	_check(
+		casts.has("255.255.255.255") and casts.has("192.168.43.255") and casts.has("10.1.2.255") and casts.size() == 3,
+		"beacons to global and /24 broadcasts (%s)" % casts
+	)
 
 
 func _discovery_packets() -> void:
 	var b: Dictionary = LanProtocol.decode_discovery(LanProtocol.beacon("Host", 42420, true))
 	_check(b.get("type") == "beacon" and int(b.get("port", 0)) == 42420 and b.get("overtime_any") == true, "beacon decodes")
 	_check(LanProtocol.decode_discovery(LanProtocol.probe()).get("type") == "probe", "probe decodes")
-	_check(LanProtocol.decode_discovery("{\"magic\":\"OTHER\",\"type\":\"beacon\"}".to_utf8_buffer()).is_empty(), "foreign magic ignored")
+	_check(LanProtocol.decode_discovery('{"magic":"OTHER","type":"beacon"}'.to_utf8_buffer()).is_empty(), "foreign magic ignored")
 	_check(LanProtocol.decode_discovery("not json".to_utf8_buffer()).is_empty(), "non-JSON ignored")
 
 

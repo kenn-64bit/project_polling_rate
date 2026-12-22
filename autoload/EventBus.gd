@@ -7,12 +7,16 @@ extends Node
 
 ## A finger touched the drawing pad and a new stroke started.
 @warning_ignore("unused_signal")
-signal stroke_started()
+signal stroke_started
 
 ## A glyph (one or more strokes) was recognized as a rune with enough confidence.
 ## stroke_count: how many strokes the glyph was drawn with.
 @warning_ignore("unused_signal")
 signal rune_drawn(rune: StringName, confidence: float, time_ms: float, stroke_count: int)
+
+## A saved setting changed through SaveManager.set_setting (key = the profile field).
+@warning_ignore("unused_signal")
+signal settings_changed(key: String)
 
 ## A glyph was finished but did not match any rune with enough confidence.
 @warning_ignore("unused_signal")
@@ -28,7 +32,7 @@ signal sample_recorded(rune: StringName, total: int)
 
 ## A glyph ended without being evaluated (only taps, or the touch was canceled).
 @warning_ignore("unused_signal")
-signal stroke_discarded()
+signal stroke_discarded
 
 # --- Combat -----------------------------------------------------------------------
 # side: 0 = player (bottom wizard), 1 = AI rival (top wizard).
@@ -97,7 +101,7 @@ signal barrier_expired(side: int)
 
 ## Generic UI button press (AudioManager plays a click).
 @warning_ignore("unused_signal")
-signal ui_clicked()
+signal ui_clicked
 
 ## HP changed for any reason (hits, burn, backfire, tiebreaker drain).
 @warning_ignore("unused_signal")

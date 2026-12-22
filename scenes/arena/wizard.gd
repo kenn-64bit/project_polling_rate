@@ -80,8 +80,7 @@ func sweep_to_color(duration: float = 2.0) -> void:
 	var top_y: float = global_position.y + (3.2 if _ps1_main else 2.2) * scale.y + 0.3
 	var t := create_tween()
 	_show_ghost(false)
-	t.tween_method(func(h: float) -> void: _set_body_param("color_height", h), base_y, top_y, duration) \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	t.tween_method(func(h: float) -> void: _set_body_param("color_height", h), base_y, top_y, duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	t.tween_callback(func() -> void: _set_body_param("gray_amount", 0.0))
 
 
@@ -122,6 +121,7 @@ func cast_spell(spell: SpellData) -> void:
 
 # --- Channel telegraph ------------------------------------------------------------
 
+
 ## Grows a charge orb in the spell's color above the staff for `duration` seconds.
 func start_channel(spell: SpellData, duration: float) -> void:
 	_charge_material.albedo_color = Color(spell.color.lightened(0.2), 0.85)
@@ -145,12 +145,12 @@ func _show_windup(spell: SpellData, duration: float) -> void:
 		_windup_label.outline_size = 26
 		_windup_label.pixel_size = 0.008
 		_windup_label.outline_modulate = Color(0.12, 0.09, 0.08, 0.95)
-		_windup_label.position = Vector3(0.95, 1.05, 0.1) # beside the staff: clear of the rival plate above the head
+		_windup_label.position = Vector3(0.95, 1.05, 0.1)  # beside the staff: clear of the rival plate above the head
 		_body.add_child(_windup_label)
 		SpellFx.mark(_windup_label)
 		_windup_fx = CPUParticles3D.new()
 		_windup_fx.mesh = Shapes3D.particle_quad(0.2)
-		_windup_fx.amount = 36 # spell effects are locked to full quality
+		_windup_fx.amount = 36  # spell effects are locked to full quality
 		_windup_fx.lifetime = 0.45
 		_windup_fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 		_windup_fx.emission_sphere_radius = 0.32
@@ -166,16 +166,16 @@ func _show_windup(spell: SpellData, duration: float) -> void:
 	var g := create_tween()
 	g.tween_property(_windup_label, "scale", Vector3.ONE * 1.15, maxf(duration, 0.05)).set_trans(Tween.TRANS_SINE)
 	match spell.id:
-		&"fire": # embers rising
+		&"fire":  # embers rising
 			_windup_fx.gravity = Vector3(0.0, 1.6, 0.0)
 			_windup_fx.color = Color("ffb347")
-		&"water": # droplets swirling and dripping
+		&"water":  # droplets swirling and dripping
 			_windup_fx.gravity = Vector3(0.0, -1.2, 0.0)
 			_windup_fx.color = Color("8fd6ff")
-		&"earth": # pebbles gathering
+		&"earth":  # pebbles gathering
 			_windup_fx.gravity = Vector3(0.0, -0.3, 0.0)
 			_windup_fx.color = Color("9c8a72")
-		&"lightning": # sparks crackling
+		&"lightning":  # sparks crackling
 			_windup_fx.gravity = Vector3.ZERO
 			_windup_fx.color = Color("fff07a")
 		_:
@@ -206,7 +206,7 @@ func _raise_rocks(duration: float) -> void:
 		_rising.append(rock)
 		rock.position = Vector3(sp.x, -sp.w, sp.y)
 		rock.rotation = Vector3(randf() * TAU, randf() * TAU, 0.0)
-		var t := rock.create_tween() # dies with the rock if _clear_rocks() frees it early
+		var t := rock.create_tween()  # dies with the rock if _clear_rocks() frees it early
 		var d: float = maxf(duration, 0.2)
 		# 1) burst out of the ground, one after another,
 		t.tween_interval(sp.z * d)
@@ -247,6 +247,7 @@ func cancel_channel() -> void:
 
 
 # --- Barrier, statuses, hits -------------------------------------------------------
+
 
 func show_barrier(spell: SpellData) -> void:
 	if _barrier_ping_tween:
@@ -339,9 +340,7 @@ func backfire(duration: float) -> void:
 ## Knocked out: flops over backwards in place.
 func knock_out() -> void:
 	_down = true
-	for t: Tween in [_idle_tween, _cast_tween, _wobble_tween]:
-		if t:
-			t.kill()
+	_kill_body_tweens()
 	end_channel()
 	hide_barrier()
 	var t := create_tween()
@@ -353,12 +352,21 @@ func knock_out() -> void:
 func celebrate() -> void:
 	if _down:
 		return
-	if _idle_tween:
-		_idle_tween.kill()
+	_kill_body_tweens()  # a cast or stagger in progress must not fight the hop
 	var t := create_tween().set_loops(4)
+	_idle_tween = t
 	t.tween_property(_body, "scale", Vector3(0.9, 1.18, 0.9), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	t.tween_property(_body, "scale", Vector3(1.12, 0.88, 1.12), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	t.tween_property(_body, "scale", Vector3.ONE, 0.12)
+	t.finished.connect(_start_idle)  # settle back into the idle breathing, no snap
+
+
+## Stops every body-pose tween (idle, cast, stagger wobble) so the next pose starts from
+## where the body is now instead of fighting an older tween.
+func _kill_body_tweens() -> void:
+	for t: Tween in [_idle_tween, _cast_tween, _wobble_tween]:
+		if t:
+			t.kill()
 
 
 func _set_flash(v: float) -> void:
@@ -366,6 +374,7 @@ func _set_flash(v: float) -> void:
 
 
 # --- HD spell layer ------------------------------------------------------------------
+
 
 ## Puts this wizard's spell effects (charge orb, barrier, glyph, status tag, smoke, staff
 ## glow) on SpellFx.FX_LAYER, so they draw in the arena's full-resolution spell view.
@@ -376,6 +385,7 @@ func mark_fx() -> void:
 
 
 # --- PS1 body ---------------------------------------------------------------------
+
 
 ## Mounts the exported PS1 wizard (and, for the rival, the grey lobby ghost) under Body in
 ## Body. A holder undoes this node's rotation and scale, so the
@@ -396,10 +406,9 @@ func use_ps1_body(main: Node3D, ghost: Node3D = null) -> void:
 		holder.add_child(n)
 		n.transform = Transform3D(b, Vector3(0.0, y, 0.0))
 		for mi: Node in n.find_children("*", "MeshInstance3D", true, false):
-			(mi as MeshInstance3D).layers = PS1Settings.WIZARD_LAYER # Retro (PS1) "Wizards" picks its view
 			var m := (mi as MeshInstance3D).material_override as ShaderMaterial
 			if m:
-				m = m.duplicate() as ShaderMaterial # own copy: the flash / sweep must not tint the map
+				m = m.duplicate() as ShaderMaterial  # own copy: the flash / sweep must not tint the map
 				(mi as MeshInstance3D).material_override = m
 				_ps1_materials.append(m)
 	_ps1_main = main
@@ -430,6 +439,7 @@ func _set_body_param(param: StringName, value: Variant) -> void:
 
 
 # --- Animation helpers -----------------------------------------------------------
+
 
 func _cast_anim(matched: bool, color: Color, text: String) -> void:
 	if _down:
@@ -462,7 +472,9 @@ func _start_idle() -> void:
 		return
 	if _idle_tween:
 		_idle_tween.kill()
-	_body.scale = Vector3.ONE
+	# No snap: the loop's first tween starts from the current pose, and any leftover tilt eases out.
+	if not is_equal_approx(_body.rotation.z, 0.0) and (_wobble_tween == null or not _wobble_tween.is_running()):
+		create_tween().tween_property(_body, "rotation:z", 0.0, 0.12)
 	_idle_tween = create_tween().set_loops()
 	var half: float = idle_period * 0.5
 	_idle_tween.tween_property(_body, "scale", IDLE_SQUASH, half).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -497,6 +509,7 @@ func _puff(color: Color, amount: int) -> void:
 
 
 # --- Body state + staff orb ---------------------------------------------------------
+
 
 ## The body is the exported PS1 model (use_ps1_body). The old procedural chibi is gone;
 ## _body_material is kept without a mesh: it holds the gray / colour-sweep / flash state that
