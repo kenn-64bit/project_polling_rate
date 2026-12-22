@@ -220,6 +220,11 @@ func _run() -> void:
 		if flash == 0.0:
 			break
 	ok = _expect(flash == 0.0, "hit flash ends at 0 (%.2f)" % flash) and ok
+	# hide_barrier() fades the shield rings out (~0.4 s) and only then turns _process off,
+	# which can outlast the hit flash, so wait (up to 1.5 s) for it to go idle.
+	var idle_start: int = Time.get_ticks_msec()
+	while wizard.is_processing() and Time.get_ticks_msec() - idle_start < 1500:
+		await process_frame
 	ok = _expect(not wizard.is_processing(), "wizard has no per-frame _process") and ok
 
 	# A disabled pad ignores input.
