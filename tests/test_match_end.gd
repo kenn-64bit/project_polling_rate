@@ -101,20 +101,18 @@ func _case(label: String, expected_title: String, end_match: Callable) -> void:
 		_fail("%s: the result overlay did not appear" % label)
 	elif not title.begins_with(expected_title):
 		_fail("%s: title %s, expected %s" % [label, title, expected_title])
-	# The card shows the star goals, not the old spells-used stats board.
-	if overlay.get("_table") != null or overlay.get("_goals") == null:
-		_fail("%s: the result card still has the stats table or lacks the star goals" % label)
-	elif (overlay.call("goal_rows") as Array).size() != 3:
-		_fail("%s: the result card should list 3 star goals" % label)
+	# The card shows only the three stars (no stats table, no goal checklist).
+	if overlay.get("_table") != null or overlay.get("_goals") != null:
+		_fail("%s: the result card still has the stats table or a goal checklist" % label)
 	var lit: int = 0
-	for star: Object in overlay.get("_stars"):
+	var stars: Array = overlay.get("_stars")
+	if stars.size() != 3:
+		_fail("%s: the result card should show 3 stars" % label)
+	for star: Object in stars:
 		lit += 1 if bool(star.get("lit")) else 0
 	var won: bool = title.begins_with("VICTORY")
-	var goals_met: int = 0
-	for g: Dictionary in overlay.call("goal_rows"):
-		goals_met += 1 if bool(g["met"]) else 0
-	if lit != goals_met or (not won and lit != 0) or (won and lit < 1):
-		_fail("%s: %d lit stars vs %d goals met (title %s)" % [label, lit, goals_met, title])
+	if (not won and lit != 0) or (won and lit < 1):
+		_fail("%s: %d lit stars (title %s)" % [label, lit, title])
 	var pad: Node = duel.find_child("StrokeLayer", true, false)
 	if pad == null or bool(pad.call("is_enabled")):
 		_fail("%s: the stroke layer still takes input after the match" % label)

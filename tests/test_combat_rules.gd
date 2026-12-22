@@ -92,9 +92,9 @@ func _test_registry() -> void:
 
 func _test_channel() -> void:
 	_near(CombatRules.channel_time(SpellRegistry.for_rune(&"fire"), false), 0.5, "fire wind-up")
-	_near(CombatRules.channel_time(SpellRegistry.for_rune(&"lightning"), false), 1.2, "lightning wind-up")
+	_near(CombatRules.channel_time(SpellRegistry.for_rune(&"lightning"), false), 0.75, "lightning wind-up")
 	_near(CombatRules.channel_time(SpellRegistry.for_rune(&"aegis"), false), 0.15, "aegis is quick")
-	_near(CombatRules.channel_time(SpellRegistry.for_rune(&"earth"), true), 1.05, "soaked channel x1.5")
+	_near(CombatRules.channel_time(SpellRegistry.for_rune(&"earth"), true), 0.75, "soaked channel x1.5")
 	_near(CombatRules.cast_power(0.6, StabilitySystem.Zone.UNSTABLE), 0.51, "echo x red zone")
 	_near(CombatRules.cast_speed(StabilitySystem.Zone.UNSTABLE), 0.75, "red zone speed")
 

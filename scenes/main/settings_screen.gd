@@ -200,6 +200,9 @@ func _place() -> void:
 			"pct":
 				c.reset_size()
 				c.position = Vector2(ROW_X * u + inner_w + 1.0 * u - c.size.x, y - _ascent(c as Label))
+			"seg":
+				c.size = Vector2(inner_w, HudTheme.MIN_TOUCH * u)
+				c.position = Vector2(ROW_X * u, y - c.size.y * 0.5)
 			"slider":
 				c.size = Vector2(inner_w + 1.0 * u, HudTheme.MIN_TOUCH * u)
 				c.position = Vector2(ROW_X * u + 1.0 * u, y - c.size.y * 0.5)

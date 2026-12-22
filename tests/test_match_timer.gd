@@ -53,12 +53,12 @@ func _test_regulation_win() -> void:
 	var ticks: Array[int] = []
 	t.final_tick.connect(func(s: int) -> void: ticks.append(s))
 	_check(t.phase == MatchTimer.Phase.REGULATION and t.cooldown_mult() == 1.0, "starts in regulation, 1x cooldown")
-	_run(t, 119.0)
-	_check(t.phase == MatchTimer.Phase.REGULATION, "still regulation at 1:01")
+	_run(t, 59.0)
+	_check(t.phase == MatchTimer.Phase.REGULATION, "still regulation at 0:31")
 	_run(t, 1.5)
-	_check(t.phase == MatchTimer.Phase.OVERDRIVE and t.cooldown_mult() == 2.0, "overdrive at 1:00 with 2x cooldown")
+	_check(t.phase == MatchTimer.Phase.OVERDRIVE and t.cooldown_mult() == 2.0, "overdrive at 0:30 with 2x cooldown")
 	t.wizards[1].set_hp(90.0)
-	_run(t, 61.0)
+	_run(t, 31.0)
 	_check(t.phase == MatchTimer.Phase.ENDED and t.result.winner == 0, "HP lead wins at 0:00")
 	_check(t.result.reason == MatchTimer.REASON_TIME, "reason: time")
 	_check(ticks == [10, 9, 8, 7, 6, 5, 4, 3, 2, 1], "final 10 s ticks %s" % [ticks])
@@ -66,12 +66,12 @@ func _test_regulation_win() -> void:
 
 func _test_overtime_and_tiebreaker() -> void:
 	var t := _make()
-	_run(t, 180.5)
+	_run(t, 90.5)
 	_check(t.phase == MatchTimer.Phase.OVERTIME, "equal HP -> overtime")
 	_check(t.is_overtime() and t.cooldown_mult() == 2.0 and not t.casting_locked(), "overtime: 2x cooldown, casting open")
 	t.wizards[0].set_hp(50.0)
 	t.wizards[1].set_hp(40.0)
-	_run(t, 60.5)
+	_run(t, 30.5)
 	_check(t.phase == MatchTimer.Phase.TIEBREAKER and t.casting_locked(), "tiebreaker locks casting")
 	_run(t, 5.0)
 	_check(t.phase == MatchTimer.Phase.ENDED and t.result.winner == 0 and t.result.reason == MatchTimer.REASON_TIEBREAKER, "higher HP wins tiebreaker")
@@ -80,10 +80,10 @@ func _test_overtime_and_tiebreaker() -> void:
 
 func _test_tiebreaker_draw() -> void:
 	var t := _make()
-	_run(t, 180.5)
+	_run(t, 90.5)
 	t.wizards[0].set_hp(30.2)
-	t.wizards[1].set_hp(30.9) # both show 31 HP
-	_run(t, 60.5)
+	t.wizards[1].set_hp(30.9)  # both show 31 HP
+	_run(t, 30.5)
 	_run(t, 5.0)
 	_check(t.phase == MatchTimer.Phase.ENDED and t.result.is_draw(), "equal integer HP = draw")
 
@@ -92,17 +92,19 @@ func _test_tiebreaker_draw() -> void:
 ## the lead into a Draw.
 func _test_tiebreaker_hitch() -> void:
 	var t := _make()
-	_run(t, 180.5)
+	_run(t, 90.5)
 	t.wizards[0].set_hp(10.0)
 	t.wizards[1].set_hp(9.0)
 	_run_until_tiebreaker(t)
 	_check(t.phase == MatchTimer.Phase.TIEBREAKER, "hitch: in tiebreaker")
-	t._process(1.0) # 30 HP drained in one frame
-	_check(t.phase == MatchTimer.Phase.ENDED and t.result.winner == 0 and t.result.reason == MatchTimer.REASON_TIEBREAKER,
-		"hitch: 1 HP lead still wins (winner %d)" % (t.result.winner if t.result else -2))
+	t._process(1.0)  # 30 HP drained in one frame
+	_check(
+		t.phase == MatchTimer.Phase.ENDED and t.result.winner == 0 and t.result.reason == MatchTimer.REASON_TIEBREAKER,
+		"hitch: 1 HP lead still wins (winner %d)" % (t.result.winner if t.result else -2)
+	)
 	_check(is_equal_approx(t.wizards[0].hp, 1.0) and t.wizards[1].hp == 0.0, "hitch: winner keeps the 1 HP lead (%.2f)" % t.wizards[0].hp)
 	var d := _make()
-	_run(d, 180.5)
+	_run(d, 90.5)
 	d.wizards[0].set_hp(12.0)
 	d.wizards[1].set_hp(12.0)
 	_run_until_tiebreaker(d)
@@ -121,7 +123,7 @@ func _run_until_tiebreaker(t: MatchTimer) -> void:
 func _test_overtime_any_setting() -> void:
 	var t := _make(true)
 	t.wizards[1].set_hp(80.0)
-	_run(t, 180.5)
+	_run(t, 90.5)
 	_check(t.phase == MatchTimer.Phase.OVERTIME, "setting: overtime even with an HP lead")
 
 

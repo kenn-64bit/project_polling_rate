@@ -36,6 +36,8 @@ static func released(arena: Arena, side: int, spell: SpellData) -> void:
 	var view: Wizard = arena.wizard(side)
 	view.end_channel()
 	view.cast_spell(spell)
+	if spell.id == &"water":
+		arena.water_cast(side)
 	if spell.kind == SpellData.Kind.INSTANT:
 		arena.lightning_strike(side, spell.color, CombatRules.LIGHTNING_STRIKE_DELAY)
 

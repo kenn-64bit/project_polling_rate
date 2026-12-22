@@ -50,6 +50,12 @@ var _flash_tween: Tween
 var _wobble_tween: Tween
 var _barrier_tween: Tween
 var _barrier_ping_tween: Tween
+## Shield rings: three tilted bands, studded with rune plates, that circle the dome.
+var _shield_root: Node3D
+var _shield_spinners: Array[Node3D] = []
+var _shield_mats: Array[StandardMaterial3D] = []
+var _shield_tween: Tween
+var _shield_boost: float = 1.0
 ## Barrier color without any ping flash (set by show_barrier).
 var _barrier_base_color: Color = Color(Palette.AEGIS, 0.32)
 var _down: bool = false
@@ -65,6 +71,7 @@ func _ready() -> void:
 	_build_effects()
 	_glyph.visible = false
 	_start_idle()
+	set_process(false)
 
 
 ## LAN lobby: the rival shows fully greyscale while no one has joined.
@@ -130,7 +137,9 @@ func start_channel(spell: SpellData, duration: float) -> void:
 	if _charge_tween:
 		_charge_tween.kill()
 	_charge_tween = create_tween()
-	_charge_tween.tween_property(_charge, "scale", Vector3.ONE, maxf(duration, 0.05)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	# Lightning's telegraph is the most visible: a bigger, brighter charge at the staff.
+	var peak: float = 1.9 if spell.kind == SpellData.Kind.INSTANT else 1.0
+	_charge_tween.tween_property(_charge, "scale", Vector3.ONE * peak, maxf(duration, 0.05)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	_show_windup(spell, duration)
 
 
@@ -252,6 +261,7 @@ func cancel_channel() -> void:
 func show_barrier(spell: SpellData) -> void:
 	if _barrier_ping_tween:
 		_barrier_ping_tween.kill()
+	_raise_shield_rings(spell.color.lightened(0.5))
 	_barrier_base_color = Color(spell.color.lightened(0.25), 0.32)
 	_barrier_material.albedo_color = _barrier_base_color
 	_barrier.visible = true
@@ -270,12 +280,102 @@ func hide_barrier(shattered: bool = false) -> void:
 	_barrier_material.albedo_color = _barrier_base_color
 	if _barrier_tween:
 		_barrier_tween.kill()
-	_barrier_tween = create_tween()
+	if _shield_tween:
+		_shield_tween.kill()
 	if shattered:
-		_barrier_tween.tween_property(_barrier, "scale", Vector3.ONE * 1.3, 0.08)
-	else:
-		_barrier_tween.tween_property(_barrier, "scale", Vector3.ONE * 0.7, 0.12)
+		# Glass breaking: the dome and rings vanish at once; cracks flash and shards fly out.
+		_barrier.hide()
+		_shield_root.visible = false
+		set_process(false)
+		if get_parent() is Node3D:
+			SpellFx.shield_shatter(
+				get_parent() as Node3D, global_position + Vector3(0.0, BARRIER_Y * scale.y, 0.0), _barrier_base_color, BARRIER_RADIUS * scale.y
+			)
+		return
+	# Turning off: the dome and rings flicker, then shrink away.
+	var a: float = _barrier_base_color.a
+	_barrier_tween = create_tween()
+	for i: int in 3:
+		_barrier_tween.tween_property(_barrier_material, "albedo_color:a", a * 0.2, 0.06)
+		_barrier_tween.tween_property(_barrier_material, "albedo_color:a", a, 0.06)
+	_barrier_tween.set_parallel(false)
+	_barrier_tween.tween_property(_barrier, "scale", Vector3.ONE * 0.7, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_barrier_tween.parallel().tween_property(_barrier_material, "albedo_color:a", 0.0, 0.16)
 	_barrier_tween.tween_callback(_barrier.hide)
+	_shield_tween = create_tween()
+	for m: StandardMaterial3D in _shield_mats:
+		var base: float = m.albedo_color.a
+		_shield_tween.parallel().tween_property(m, "albedo_color:a", base * 0.2, 0.08)
+	_shield_tween.chain().tween_interval(0.12)
+	_shield_tween.chain().tween_property(_shield_root, "scale", Vector3.ONE * 0.5, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	for m: StandardMaterial3D in _shield_mats:
+		_shield_tween.parallel().tween_property(m, "albedo_color:a", 0.0, 0.2)
+	_shield_tween.chain().tween_callback(
+		func() -> void:
+			_shield_root.visible = false
+			set_process(false)
+	)
+
+
+## Builds the three orbiting shield bands (hidden until the shield is raised).
+func _build_shield_rings() -> void:
+	_shield_root = Node3D.new()
+	_shield_root.position = Vector3(0.0, BARRIER_Y, 0.0)
+	_shield_root.visible = false
+	add_child(_shield_root)
+	var tilts: Array[Vector3] = [Vector3(0.0, 0.0, 0.0), Vector3(PI * 0.33, 0.0, 0.0), Vector3(0.0, 0.0, -PI * 0.33)]
+	for i: int in tilts.size():
+		var tilt := Node3D.new()
+		tilt.rotation = tilts[i]
+		_shield_root.add_child(tilt)
+		var spinner := Node3D.new()
+		tilt.add_child(spinner)
+		var mat: StandardMaterial3D = SpellFx.additive(Color(Palette.AEGIS.lightened(0.5), 0.0), null, false)
+		_shield_mats.append(mat)
+		var band := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = BARRIER_RADIUS - 0.03
+		torus.outer_radius = BARRIER_RADIUS + 0.03
+		torus.rings = 40
+		torus.ring_segments = 6
+		band.mesh = torus
+		band.material_override = mat
+		band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		spinner.add_child(band)
+		# Rune plates studded on the band, facing outward.
+		for j: int in 3:
+			var ang: float = TAU * float(j) / 3.0 + float(i)
+			var plate := MeshInstance3D.new()
+			plate.mesh = Shapes3D.box(Vector3(0.3, 0.17, 0.04))
+			plate.material_override = mat
+			plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			plate.position = Vector3(cos(ang), 0.0, sin(ang)) * BARRIER_RADIUS
+			plate.rotation.y = PI * 0.5 - ang
+			spinner.add_child(plate)
+		_shield_spinners.append(spinner)
+
+
+## Shield raised: the bands swoop in from a wider orbit, spinning fast, then settle into a steady circle.
+func _raise_shield_rings(color: Color) -> void:
+	if _shield_tween:
+		_shield_tween.kill()
+	_shield_root.visible = true
+	_shield_root.scale = Vector3.ONE * 1.9
+	for m: StandardMaterial3D in _shield_mats:
+		m.albedo_color = Color(color, 0.0)
+	_shield_boost = 5.0
+	set_process(true)
+	_shield_tween = create_tween().set_parallel(true)
+	_shield_tween.tween_property(_shield_root, "scale", Vector3.ONE, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	for m: StandardMaterial3D in _shield_mats:
+		_shield_tween.tween_property(m, "albedo_color:a", 0.7, 0.2)
+	_shield_tween.tween_property(self, "_shield_boost", 1.0, 0.7)
+
+
+func _process(delta: float) -> void:
+	for i: int in _shield_spinners.size():
+		var dir: float = -1.0 if i == 1 else 1.0
+		_shield_spinners[i].rotate_y(delta * dir * (1.3 + 0.5 * float(i)) * _shield_boost)
 
 
 ## Flashes the barrier bright (blocked or parried hit).
@@ -379,7 +479,7 @@ func _set_flash(v: float) -> void:
 ## Puts this wizard's spell effects (charge orb, barrier, glyph, status tag, smoke, staff
 ## glow) on SpellFx.FX_LAYER, so they draw in the arena's full-resolution spell view.
 func mark_fx() -> void:
-	for n: Node in [_charge, _barrier, _status_label, _glyph, _smoke, _orb_glow, _windup_label, _windup_fx]:
+	for n: Node in [_charge, _barrier, _shield_root, _status_label, _glyph, _smoke, _orb_glow, _windup_label, _windup_fx]:
 		if n:
 			SpellFx.mark(n)
 
@@ -554,6 +654,7 @@ func _build_effects() -> void:
 	_barrier.position = Vector3(0.0, BARRIER_Y, 0.0)
 	_barrier.visible = false
 	add_child(_barrier)
+	_build_shield_rings()
 
 	# Billboard status tags (Soaked, Burned, Staggered...).
 	_status_label = Label3D.new()

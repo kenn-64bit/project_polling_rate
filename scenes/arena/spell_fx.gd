@@ -217,6 +217,8 @@ static func impact(world: Node3D, at: Vector3, color: Color, kind: StringName, p
 	world.add_child(root)
 	root.global_position = at
 	var k: float = SCALE * 1.6 * clampf(0.6 + 0.4 * power, 0.6, 1.2)
+	if kind == &"fire":
+		color = Color(1.0, 0.55, 0.0)  # the fireball is orange, so is its burst
 	var hot := Color(1.0, 0.97, 0.85)
 	# Flash core.
 	# Rock / shield hits are a duller thud: smaller white flash so the debris reads.
@@ -283,7 +285,7 @@ static func impact(world: Node3D, at: Vector3, color: Color, kind: StringName, p
 					0.9,
 					Vector2(2.0, 5.0) * k * 0.5,
 					Vector3(0.0, -2.5, 0.0),
-					[Color(1.0, 0.85, 0.4, 1.0), Color(1.0, 0.4, 0.08, 1.0), Color(0.6, 0.1, 0.0, 0.0)]
+					[Color(1.0, 0.92, 0.55, 1.0), Color(1.0, 0.55, 0.0, 1.0), Color(0.5, 0.12, 0.0, 0.0)]
 				)
 			)
 		&"water":
@@ -479,3 +481,177 @@ static func streak_bolt(world: Node3D, from: Vector3, to: Vector3, color: Color,
 				fade.tween_property(mi.material_override, "albedo_color:a", 0.0, 0.18)
 			fade.chain().tween_callback(root.queue_free)
 	)
+
+
+# --- Shared spell shapes and the fire / water / shield effects ----------------------------------
+
+const MAGMA_SHADER_CODE: String = """
+shader_type spatial;
+render_mode unshaded;
+varying vec3 lp;
+void vertex() {
+	lp = normalize(VERTEX);
+}
+void fragment() {
+	float t = TIME;
+	float n = sin(lp.x * 7.0 + t * 1.5) * sin(lp.y * 6.0 - t * 1.2) + 0.8 * sin(lp.z * 6.5 + t * 2.0) + 0.5 * sin((lp.x + lp.y) * 5.0 - t);
+	float crack = 1.0 - smoothstep(0.0, 0.28, abs(n));
+	vec3 col = mix(vec3(1.0, 0.88, 0.32), vec3(0.95, 0.4, 0.03), crack);
+	ALBEDO = col;
+}
+"""
+const GAS_SHADER_CODE: String = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, depth_test_disabled;
+uniform vec4 tint : source_color = vec4(1.0, 0.55, 0.1, 1.0);
+uniform float strength = 1.0;
+void fragment() {
+	float rim = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 2.0);
+	float flick = 0.7 + 0.3 * sin(TIME * 16.0 + VERTEX.z * 30.0 + VERTEX.x * 20.0);
+	ALBEDO = tint.rgb * strength;
+	ALPHA = clamp(rim * flick, 0.0, 1.0);
+}
+"""
+
+static var _magma_shader: Shader
+static var _gas_shader: Shader
+
+
+## Glowing yellow lava body with darker orange cracks crawling over a sphere (the fireball core).
+static func magma_material() -> ShaderMaterial:
+	if _magma_shader == null:
+		_magma_shader = Shader.new()
+		_magma_shader.code = MAGMA_SHADER_CODE
+	var m := ShaderMaterial.new()
+	m.shader = _magma_shader
+	return m
+
+
+## Flickering, additive rim-lit translucent shell (the flame wrapped around the fireball).
+static func gas_material(tint: Color, strength: float = 1.0) -> ShaderMaterial:
+	if _gas_shader == null:
+		_gas_shader = Shader.new()
+		_gas_shader.code = GAS_SHADER_CODE
+	var m := ShaderMaterial.new()
+	m.shader = _gas_shader
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("strength", strength)
+	return m
+
+
+## A cone whose tip points backwards (+Z, a node looks along -Z): flame tongue or speed streak.
+static func cone_tail(radius: float, length: float, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = Shapes3D.cylinder(0.0, radius, length, 10)
+	mi.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	mi.position = Vector3(0.0, 0.0, length * 0.5)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## A dark, wet patch on the ground that dries (fades) after `life` s. `at` is on the ground.
+static func wet_spot(world: Node3D, at: Vector3, size: float, life: float = 2.4) -> void:
+	if world == null or not is_instance_valid(world):
+		return
+	var mi := MeshInstance3D.new()
+	mi.add_to_group(TEMP_GROUP)
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size * randf_range(0.7, 1.0))
+	mi.mesh = q
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_texture = Shapes3D.soft_dot_texture()
+	m.albedo_color = Color(0.06, 0.2, 0.48, 0.6)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(mi)
+	mi.global_position = at
+	mi.basis = Basis(Vector3.UP, randf() * TAU) * Basis(Vector3.RIGHT, -PI * 0.5)
+	mark(mi)
+	var t := mi.create_tween()
+	mi.scale = Vector3.ONE * 0.3
+	t.tween_property(mi, "scale", Vector3.ONE, 0.15).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.tween_property(m, "albedo_color:a", 0.0, life).set_delay(life * 0.25)
+	t.tween_callback(mi.queue_free)
+
+
+## Water cast: a splash ring and a spray cone leaving the staff toward the rival.
+static func water_splash(world: Node3D, at: Vector3, toward: Vector3) -> void:
+	if world == null or not is_instance_valid(world):
+		return
+	var root := Node3D.new()
+	root.add_to_group(TEMP_GROUP)
+	world.add_child(root)
+	root.global_position = at
+	var k: float = SCALE
+	var spray := _shot(
+		Shapes3D.particle_quad(0.12 * k),
+		36,
+		0.55,
+		Vector2(3.0, 7.0) * k * 0.5,
+		Vector3(0.0, -9.0, 0.0),
+		[Color(0.95, 1.0, 1.0, 1.0), Color(0.45, 0.75, 1.0, 0.9), Color(0.3, 0.55, 0.95, 0.0)],
+		32.0
+	)
+	spray.direction = (toward + Vector3(0.0, 0.35, 0.0)).normalized()
+	root.add_child(spray)
+	var ring := MeshInstance3D.new()
+	var rq := QuadMesh.new()
+	rq.size = Vector2(1.0, 1.0)
+	ring.mesh = rq
+	var rm := additive(Color(0.6, 0.85, 1.0, 0.9), ring_texture())
+	ring.material_override = rm
+	root.add_child(ring)
+	var t := root.create_tween().set_parallel(true)
+	t.tween_property(ring, "scale", Vector3.ONE * 1.8 * k, 0.3).from(Vector3.ONE * 0.2 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.tween_property(rm, "albedo_color:a", 0.0, 0.3)
+	mark(root)
+	var life := root.create_tween()
+	life.tween_interval(1.0)
+	life.tween_callback(root.queue_free)
+
+
+## Aegis shattered: crack lines flash across the dome, then glass shards fly out and fall.
+static func shield_shatter(world: Node3D, at: Vector3, color: Color, radius: float) -> void:
+	if world == null or not is_instance_valid(world):
+		return
+	var root := Node3D.new()
+	root.add_to_group(TEMP_GROUP)
+	world.add_child(root)
+	root.global_position = at
+	var cracks := crackle(Color(0.85, 1.0, 1.0), radius * 1.7, 9)
+	root.add_child(cracks)
+	cracks.create_tween().tween_property(cracks.material_override, "albedo_color:a", 0.0, 0.25).set_delay(0.12)
+	var flash := glow(Color(0.8, 1.0, 1.0, 0.8), radius * 3.2)
+	root.add_child(flash)
+	var ft := root.create_tween().set_parallel(true)
+	ft.tween_property(flash, "scale", Vector3.ONE * 1.4, 0.25).from(Vector3.ONE * 0.5)
+	ft.tween_property(flash.material_override, "albedo_color:a", 0.0, 0.3)
+	for i: int in 18:
+		var dir := Vector3(randf_range(-1.0, 1.0), randf_range(-0.3, 1.0), randf_range(-1.0, 1.0)).normalized()
+		var shard := MeshInstance3D.new()
+		var prism := PrismMesh.new()
+		prism.size = Vector3(radius * randf_range(0.2, 0.34), radius * randf_range(0.26, 0.42), radius * 0.02)
+		shard.mesh = prism
+		var sm := additive(Color(color.lightened(0.55), 0.85), null, false)
+		sm.no_depth_test = false
+		shard.material_override = sm
+		shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(shard)
+		shard.position = dir * radius * 0.85
+		shard.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+		var out: Vector3 = dir * radius * randf_range(0.7, 1.5)
+		# Out (fast, easing out), then down (gravity); spin and fade run beside it.
+		var pt := shard.create_tween()
+		pt.tween_property(shard, "position", shard.position + out, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		pt.tween_property(shard, "position:y", shard.position.y + out.y - radius * 1.1, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		var rt := shard.create_tween().set_parallel(true)
+		rt.tween_property(shard, "rotation", shard.rotation + Vector3(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0), randf_range(-6.0, 6.0)), 0.8)
+		rt.tween_property(sm, "albedo_color:a", 0.0, 0.35).set_delay(0.45)
+	mark(root)
+	var life := root.create_tween()
+	life.tween_interval(1.1)
+	life.tween_callback(root.queue_free)

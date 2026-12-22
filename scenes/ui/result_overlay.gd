@@ -1,9 +1,9 @@
 class_name ResultOverlay
 extends Control
 ## End-of-match card (design 09 / 10): a hanging cloth card with stars
-## (VICTORY: StarRating), the title (VICTORY! in gold, DEFEAT in pink,
+## (VICTORY: StarRating; lit gold, or dark when not earned), the title (VICTORY! in gold, DEFEAT in pink,
 ## DRAW), how it ended ("Knockout · vs Apprentice AI" / "· 1v1 Local Wi-Fi"),
-## the three star goals (what earned or missed each star), the duel time, the rank
+## the duel time, the rank
 ## row (this rank, the change, the next rank) with its bar and points, then HOME
 ## (wood) and REMATCH / TRY AGAIN (gold). Lives on the duel's Overlays CanvasLayer and
 ## keeps processing while the tree is paused.
@@ -15,12 +15,9 @@ signal home_pressed
 const CARD_X: float = 16.0
 const CARD_W: float = 358.0
 const POLE_Y: float = 96.0
-const CARD_BOTTOM: float = 556.0
-## Star goals box (3 rows) where the stats table used to be.
-const GOALS := Rect2(40.0, 272.0, 310.0, 102.0)
-const GOAL_PITCH: float = 33.0
-## The card sits this much lower than the 390 x 844 design centre (it is shorter now).
-const SHIFT_Y: float = 44.0
+const CARD_BOTTOM: float = 470.0
+## The card sits this much lower than the 390 x 844 design centre, so the buttons are in thumb reach.
+const SHIFT_Y: float = 230.0
 const STRIPE: Color = Color("#4a2915")
 const YOU_COLOR: Color = Color("#8fb6ff")
 const AI_COLOR: Color = Color("#ffaaa5")
@@ -31,7 +28,6 @@ var _card: _Card
 var _stars: Array[_Star] = []
 var _title: Label
 var _reason: Label
-var _goals: _Goals
 var _duration: Label
 var _rank_from: Label
 var _rank_delta: Label
@@ -55,43 +51,40 @@ func _ready() -> void:
 	_card = _Card.new()
 	_card.u = u
 	add_child(_card)
-	for r: Rect2 in [Rect2(135.0, 145.0, 28.0, 28.0), Rect2(175.0, 132.5, 40.0, 40.0), Rect2(226.5, 145.0, 28.0, 28.0)]:
+	for r: Rect2 in [Rect2(107.0, 134.0, 44.0, 44.0), Rect2(163.0, 120.0, 64.0, 64.0), Rect2(239.0, 134.0, 44.0, 44.0)]:
 		var star := _Star.new()
 		star.u = u
 		_put(star, r)
 		_stars.append(star)
 	_title = UiKit.title("", u, 40.0)
-	_put(_title, Rect2(16.0, 229.0, 358.0, 0.0), "base")
+	_put(_title, Rect2(16.0, 244.0, 358.0, 0.0), "base")
 	_reason = UiKit.text("", u, 15.5, Color("#f0dcc0"), HORIZONTAL_ALIGNMENT_CENTER)
 	_reason.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_put(_reason, Rect2(16.0, 255.0, 358.0, 0.0), "base")
-	_goals = _Goals.new()
-	_goals.u = u
-	_put(_goals, GOALS)
+	_put(_reason, Rect2(16.0, 270.0, 358.0, 0.0), "base")
 	_duration = UiKit.text("", u, 13.5, HudTheme.SECONDARY, HORIZONTAL_ALIGNMENT_CENTER)
 	_duration.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_put(_duration, Rect2(16.0, 396.0, 358.0, 0.0), "base")
+	_put(_duration, Rect2(16.0, 312.0, 358.0, 0.0), "base")
 	_rank_from = _rank_label(HORIZONTAL_ALIGNMENT_LEFT)
-	_put(_rank_from, Rect2(40.0, 424.0, 310.0, 0.0), "base")
+	_put(_rank_from, Rect2(40.0, 346.0, 310.0, 0.0), "base")
 	_rank_delta = _rank_label(HORIZONTAL_ALIGNMENT_CENTER)
 	_rank_delta.add_theme_font_override("font", HudTheme.title_font())
 	_rank_delta.add_theme_color_override("font_color", HudTheme.GOLD_BUTTON)
-	_put(_rank_delta, Rect2(40.0, 424.0, 280.0, 0.0), "base")
+	_put(_rank_delta, Rect2(40.0, 346.0, 280.0, 0.0), "base")
 	_rank_to = _rank_label(HORIZONTAL_ALIGNMENT_RIGHT)
-	_put(_rank_to, Rect2(40.0, 424.0, 310.0, 0.0), "base")
+	_put(_rank_to, Rect2(40.0, 346.0, 310.0, 0.0), "base")
 	_rank_bar = _Bar.new()
 	_rank_bar.u = u
-	_put(_rank_bar, Rect2(38.0, 431.0, 314.0, 15.0))
+	_put(_rank_bar, Rect2(38.0, 353.0, 314.0, 15.0))
 	_rank_note = UiKit.text("", u, 13.5, HudTheme.SECONDARY, HORIZONTAL_ALIGNMENT_CENTER)
 	_rank_note.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_put(_rank_note, Rect2(16.0, 462.0, 358.0, 0.0), "base")
+	_put(_rank_note, Rect2(16.0, 384.0, 358.0, 0.0), "base")
 	_home = UiKit.wood_button("HOME", u, "", 58.5)
 	_home.add_theme_font_size_override("font_size", roundi(19.0 * u))
 	_home.pressed.connect(func() -> void: home_pressed.emit())
-	_put(_home, Rect2(40.0, 478.0, 103.75, 58.5))
+	_put(_home, Rect2(40.0, 400.0, 103.75, 58.5))
 	_rematch = UiKit.gold_button("REMATCH", u, "", 58.5)
 	_rematch.pressed.connect(func() -> void: rematch_pressed.emit())
-	_put(_rematch, Rect2(154.0, 478.0, 196.0, 58.5))
+	_put(_rematch, Rect2(154.0, 400.0, 196.0, 58.5))
 	resized.connect(_place)
 	visible = false
 
@@ -158,8 +151,6 @@ func show_result(result: MatchTimer.Result, stats: Array[Dictionary]) -> void:
 		_reason.text = "%s · 1v1 Local Wi-Fi" % reason_text(result)
 	else:
 		_reason.text = "%s · vs %s AI" % [reason_text(result), GameState.tier_name(GameState.ai_tier)]
-	_goals.goals = rating["goals"]
-	_goals.queue_redraw()
 	var seconds: int = roundi(result.duration)
 	_duration.text = "Duel time %d:%02d" % [seconds / 60, seconds % 60]
 	var p: ProfileData = SaveManager.profile
@@ -180,6 +171,14 @@ func show_result(result: MatchTimer.Result, stats: Array[Dictionary]) -> void:
 	var reveal := create_tween().set_parallel(true)
 	reveal.tween_property(self, "modulate:a", 1.0, 0.3)
 	reveal.tween_property(self, "position:y", 0.0, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	# The three stars pop in one after another.
+	for i: int in 3:
+		var star: _Star = _stars[i]
+		star.pivot_offset = star.size * 0.5
+		star.scale = Vector2.ZERO
+		var pop := create_tween()
+		pop.tween_interval(0.25 + 0.18 * float(i))
+		pop.tween_property(star, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 static func reason_text(result: MatchTimer.Result) -> String:
@@ -209,11 +208,6 @@ func set_rematch_available(available: bool) -> void:
 	if not available:
 		_rematch.disabled = true
 		_rematch.text = "RIVAL LEFT"
-
-
-## The goals as shown on the card (tests): [{text, met}].
-func goal_rows() -> Array:
-	return _goals.goals
 
 
 class _Card:
@@ -250,43 +244,6 @@ class _Star:
 		var loop := pts.duplicate()
 		loop.append(pts[0])
 		draw_polyline(loop, outline, 2.5 * u, true)
-
-
-## The three star goals: a striped rounded box, each row a check (met) or a dim dot (missed)
-## and the goal text. Positions in design points relative to GOALS.
-class _Goals:
-	extends Control
-	var u: float = 1.0
-	var goals: Array = []
-
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var box := StyleBoxFlat.new()
-		box.bg_color = Color("#5a3319")
-		box.set_corner_radius_all(roundi(14.0 * u))
-		box.anti_aliasing = true
-		draw_style_box(box, Rect2(Vector2.ZERO, size))
-		var body: Font = HudTheme.body_font()
-		var fs: int = roundi(13.0 * u)
-		var pitch: float = GOAL_PITCH * u
-		var pad: float = (size.y - pitch * 3.0) * 0.5
-		for i: int in goals.size():
-			var top: float = pad + pitch * float(i)
-			if i % 2 == 1:
-				draw_rect(Rect2(Vector2(0.0, top), Vector2(size.x, pitch)), Color("#4a2915"))
-			var met: bool = bool(goals[i]["met"])
-			var c := Vector2(22.0 * u, top + pitch * 0.5)
-			if met:
-				draw_circle(c, 9.0 * u, HudTheme.GOLD_BUTTON)
-				draw_polyline(
-					PackedVector2Array([c + Vector2(-4.0, 0.0) * u, c + Vector2(-1.0, 3.5) * u, c + Vector2(4.5, -3.5) * u]), Color("#2b1a0e"), 2.4 * u, true
-				)
-			else:
-				draw_arc(c, 8.0 * u, 0.0, TAU, 24, Color("#8a6a4a"), 1.8 * u, true)
-			var col: Color = Color("#f6e6cf") if met else Color("#b89c7c")
-			draw_string(body, Vector2(40.0 * u, top + pitch * 0.5 + fs * 0.35), String(goals[i]["text"]), HORIZONTAL_ALIGNMENT_LEFT, size.x - 48.0 * u, fs, col)
 
 
 ## Rank progress: a 15 pt groove with a gold fill.

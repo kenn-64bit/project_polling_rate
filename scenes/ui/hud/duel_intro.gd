@@ -89,7 +89,7 @@ func _draw() -> void:
 	var bold: Font = HudTheme.title_bold()
 	_portrait(_p(LEFT_X, ROW_Y), YOU_BG, YOU_HAT, "You", you_line)
 	_portrait(_p(RIGHT_X, ROW_Y), RIVAL_BG, RIVAL_HAT, rival_name, rival_line)
-	_shadowed(bold, "VS", _p(0.0, 326.0), 46, HudTheme.GOLD_BUTTON, size.x, 3.0)
+	_shadowed(bold, "VS", Vector2(0.0, _p(0.0, 326.0).y), 46, HudTheme.GOLD_BUTTON, size.x, 3.0)
 	# DUEL STARTS IN + countdown disc.
 	var fs: int = roundi(13.0 * u)
 	draw_string(HudTheme.tracked(bold, fs, 0.1), Vector2(0.0, _p(0.0, 484.0).y), "DUEL STARTS IN", HORIZONTAL_ALIGNMENT_CENTER,

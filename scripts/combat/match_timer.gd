@@ -2,7 +2,7 @@ class_name MatchTimer
 extends Node
 ## Match clock (CLAUDE.md section 7), modeled on Clash Royale.
 ##
-## 3:00 regulation, 2x Overdrive in the last 1:00, HP check at 0:00, 1:00
+## 1:30 regulation, 2x Overdrive in the last 0:30, HP check at 0:00, 0:30
 ## Sudden Death Overtime, then the Tiebreaker.
 ##
 ## Tiebreaker: casting is locked and both HP values drain at the same flat rate
@@ -17,9 +17,9 @@ signal ended(result: Result)
 
 enum Phase { PRE_MATCH, REGULATION, OVERDRIVE, OVERTIME, TIEBREAKER, ENDED }
 
-const REGULATION_SECONDS: float = 180.0
-const OVERDRIVE_AT_SECONDS: float = 60.0
-const OVERTIME_SECONDS: float = 60.0
+const REGULATION_SECONDS: float = 90.0
+const OVERDRIVE_AT_SECONDS: float = 30.0
+const OVERTIME_SECONDS: float = 30.0
 const FINAL_COUNTDOWN: int = 10
 ## HP per second drained from both wizards in the Tiebreaker.
 const TIEBREAKER_DRAIN: float = 30.0
@@ -32,7 +32,8 @@ const REASON_DISCONNECT: StringName = &"disconnect"
 const REASON_FORFEIT: StringName = &"forfeit"
 
 
-class Result extends RefCounted:
+class Result:
+	extends RefCounted
 	## Winning side, or -1 for a draw.
 	var winner: int = -1
 	var reason: StringName = &""

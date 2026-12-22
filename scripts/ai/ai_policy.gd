@@ -24,6 +24,8 @@ const ADEPT_ROTATION_BONUS: float = 0.4
 const ARCHMAGE_REPEAT_PENALTY: float = 0.9
 const ARCHMAGE_FRESH_BONUS: float = 0.32
 const COMBO_BONUS: float = 0.55
+## Water's slow + cast cancel, in HP-equivalent, so its low damage does not bury it in the AI's ranking.
+const WATER_UTILITY_VALUE: float = 4.0
 
 
 static func attack_options() -> Array[SpellData]:
@@ -70,6 +72,9 @@ static func score_spell(tier: int, s: SpellData, me: WizardState, foe: WizardSta
 		dmg *= CombatRules.CONDUCT_MULT
 	if s.rune == RuneTemplates.EARTH and foe.has_status(WizardState.BURNED):
 		dmg += CombatRules.SHATTER_BONUS
+	# Water hits lightly but slows and cancels the rival's casting: that is worth about 4 HP.
+	if s.applies_soaked and s.interrupts:
+		dmg += WATER_UTILITY_VALUE * echo
 	if foe.has_barrier() and not s.breaks_shields:
 		dmg *= 0.3
 	var score: float = dmg / (cost * 0.5 + 6.0)

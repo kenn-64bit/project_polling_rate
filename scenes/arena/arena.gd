@@ -209,6 +209,7 @@ func spawn_projectile(side: int, spell: SpellData, power: float, speed: float, v
 	p.visual_only = visual_only
 	_world.add_child(p)
 	p.launch(side, spell, power, speed * _lane_scale, wizard(side).orb_position(), wizard(1 - side).chest_position())
+	p.ground_y = wizard(side).global_position.y
 	SpellFx.mark(p)
 	return p
 
@@ -276,10 +277,75 @@ func lightning_cloud(caster_side: int, duration: float) -> void:
 	life.tween_interval(duration + 0.6)
 	life.tween_property(mat, "albedo_color:a", 0.0, 0.3)
 	life.tween_callback(cloud.queue_free)
+	_mark_strike_target(caster_side, duration)
+
+
+## Lightning telegraph at the TARGET: a pulsing warning ring on the ground under them and sparks
+## crackling around them, so the rival can see the strike coming and raise Aegis.
+func _mark_strike_target(caster_side: int, duration: float) -> void:
+	_clear_strike_mark(caster_side)
+	var target: Wizard = wizard(1 - caster_side)
+	if target == null:
+		return
+	var root := Node3D.new()
+	root.add_to_group(SpellFx.TEMP_GROUP)
+	_world.add_child(root)
+	root.global_position = target.global_position + Vector3(0.0, 0.06, 0.0)
+	var warn := Color(1.0, 0.9, 0.3)
+	var ring := MeshInstance3D.new()
+	var rq := QuadMesh.new()
+	rq.size = Vector2(1.0, 1.0)
+	ring.mesh = rq
+	ring.basis = Basis(Vector3.RIGHT, -PI * 0.5)
+	var rm: StandardMaterial3D = SpellFx.additive(Color(warn, 0.9), SpellFx.ring_texture(), false)
+	ring.material_override = rm
+	ring.scale = Vector3.ONE * 3.4 * SpellFx.SCALE
+	root.add_child(ring)
+	var glow_disc := SpellFx.glow(Color(warn, 0.35), 3.0 * SpellFx.SCALE)
+	glow_disc.position = Vector3(0.0, 0.8, 0.0)
+	root.add_child(glow_disc)
+	var sparks := SpellFx.crackle(Color(1.0, 0.95, 0.5), 1.3 * SpellFx.SCALE, 5)
+	sparks.position = Vector3(0.0, 1.3 * target.scale.y, 0.0)
+	root.add_child(sparks)
+	# The ring pulses faster and brighter as the strike nears.
+	var pulse := root.create_tween()
+	var t: float = 0.0
+	var step: float = 0.28
+	while t < duration:
+		pulse.tween_property(rm, "albedo_color:a", 1.0, step * 0.3)
+		pulse.tween_property(rm, "albedo_color:a", 0.35, step * 0.7)
+		t += step
+		step = maxf(step * 0.75, 0.08)
+	var grow := root.create_tween()
+	grow.tween_property(ring, "scale", Vector3.ONE * 2.2 * SpellFx.SCALE, maxf(duration, 0.1)).from(Vector3.ONE * 3.8 * SpellFx.SCALE)
+	SpellFx.mark(root)
+	_strike_marks[caster_side] = root
+	var life := root.create_tween()
+	life.tween_interval(duration + LIGHTNING_MARK_HOLD)
+	life.tween_callback(root.queue_free)
+
+
+func _clear_strike_mark(side: int) -> void:
+	if _strike_marks[side] and is_instance_valid(_strike_marks[side]):
+		_strike_marks[side].queue_free()
+	_strike_marks[side] = null
+
+
+const LIGHTNING_MARK_HOLD: float = 0.5
+
+
+## Water cast: a splash and spray burst at the caster's staff, aimed at the rival.
+func water_cast(side: int) -> void:
+	if wizard(side) == null or wizard(1 - side) == null:
+		return
+	var toward: Vector3 = (wizard(1 - side).global_position - wizard(side).global_position).normalized()
+	SpellFx.water_splash(_world, wizard(side).orb_position(), toward)
 
 
 var _clouds: Array[Node3D] = [null, null]
-const CLOUD_SCALE: float = 0.62 * SpellFx.SCALE
+## Ground warning ring + crackle over the strike's target, per caster side.
+var _strike_marks: Array[Node3D] = [null, null]
+const CLOUD_SCALE: float = 0.8 * SpellFx.SCALE
 
 
 ## Where the thunder cloud over a wizard sits.
@@ -294,6 +360,7 @@ func cloud_position(side: int) -> Vector3:
 
 ## Removes a gathering cloud at once (interrupted channel).
 func clear_cloud(side: int) -> void:
+	_clear_strike_mark(side)
 	if _clouds[side] and is_instance_valid(_clouds[side]):
 		_clouds[side].queue_free()
 	_clouds[side] = null
@@ -311,6 +378,7 @@ func lightning_strike(side: int, color: Color, delay: float) -> void:
 
 ## The thunder cloud over the caster puffs and fades once the bolt has landed.
 func _fade_cloud(side: int) -> void:
+	_clear_strike_mark(side)
 	var cloud: Node3D = _clouds[side]
 	_clouds[side] = null
 	if cloud and is_instance_valid(cloud):

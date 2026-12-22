@@ -85,6 +85,20 @@ func _run() -> void:
 			for key: String in ["sfx_level", "spell_sfx_level", "music_level", "trail_level"]:
 				var row: Control = settings.call("level_row", key)
 				_check(row != null and row.get_child_count() >= 3, "Settings has a stepped row for %s" % key)
+			# Layout: every stepped row sits inside its section box and overlaps no sibling label or row.
+			await _frames(3)
+			for key: String in ["sfx_level", "spell_sfx_level", "music_level", "trail_level"]:
+				var seg: Control = settings.call("level_row", key)
+				var box: Control = seg.get_parent()
+				var seg_rect := Rect2(seg.position, seg.size)
+				_check(
+					seg.size.x > 100.0 and Rect2(Vector2.ZERO, box.size).encloses(seg_rect),
+					"row %s lies inside its section (%s in %s)" % [key, seg_rect, box.size]
+				)
+				for sib: Node in box.get_children():
+					if sib != seg and sib is Control and (sib as Control).visible:
+						var other := Rect2((sib as Control).position, (sib as Control).size)
+						_check(not other.intersects(seg_rect), "row %s overlaps a sibling control %s" % [key, sib.name])
 			var all_text: Array[String] = []
 			for l: Node in settings.find_children("*", "Label", true, false):
 				all_text.append((l as Label).text)
