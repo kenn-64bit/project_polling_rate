@@ -36,7 +36,8 @@ python3 tools/verify/verify.py --mode selftest   # proves the harness catches pl
 ```
 Before you say a task is done, run `python3 tools/verify/verify.py --mode full` and report the result, including anything skipped.
 
-Statuses are `PASS`, `FAIL`, `SKIP` (with reason) and `ERROR` (could not run; exit 3). Never report a skipped or errored check as passed.
+Statuses are `PASS`, `FAIL` (exit 1), `SKIP` (with reason), `ERROR` (could not run; exit 3) and `NEEDS HUMAN` (only a person can clear it, e.g. a
+protected-path change; exit 4). Never report a skipped, errored or NEEDS HUMAN check as passed; on exit 4 stop and show the user the report once.
 Do not weaken a check, baseline, config or test to get green: report it with evidence instead.
 
 ## Rules for working here

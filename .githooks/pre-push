@@ -1,3 +1,11 @@
 #!/usr/bin/env bash
 # Everything: anti-cheat, lint, parse, every headless test. CI repeats this; --no-verify does not skip CI.
-exec python3 "$(git rev-parse --show-toplevel)/tools/verify/verify.py" --mode full
+# git sends "<local ref> <local sha> <remote ref> <remote sha>" lines on stdin; the shas say which commits are pushed,
+# so an identical earlier full pass can be reused (the verifier decides).
+pushed=()
+while read -r _ local_sha _ _; do
+  case "$local_sha" in "" | 0000000000000000000000000000000000000000) ;; *) pushed+=("$local_sha") ;; esac
+done
+args=(--mode full --where prepush)
+if [ "${#pushed[@]}" -gt 0 ]; then args+=(--pushed "${pushed[@]}"); fi
+exec python3 "$(git rev-parse --show-toplevel)/tools/verify/verify.py" "${args[@]}"

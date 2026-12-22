@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Agent-neutral verification core (Python 3 stdlib only, no agent-specific logic).
 
-Modes: fast --files <paths> | staged | full | doctor | selftest | protected --base <ref>
+Modes: fast --files <paths> | staged | full | doctor | selftest | protected --base <ref> [--notice]
 Exit codes: 0 every applicable check passed (skips listed), 1 a check failed,
-3 harness error (missing tool, timeout, bad config); an error never counts as a pass.
-Statuses: PASS, FAIL, SKIP (does not apply, with reason), ERROR (should have run but could not).
+3 harness error (missing tool, timeout, bad config), 4 everything else passed but a human must
+clear a NEEDS HUMAN finding (such as a protected-path change), 130 cancelled. If several apply: 1, then 3, then 4.
+Neither 3 nor 4 ever counts as a pass.
+Statuses: PASS, FAIL, SKIP (does not apply, with reason), ERROR (should have run but could not),
+NEEDS HUMAN (only a person can clear it).
+Where a run happens (--where): turn (end of turn: working tree vs HEAD), precommit (index vs HEAD),
+prepush (pushed commits vs merge base: notice only), ci (the protected check is a separate CI job).
 """
 
 from __future__ import annotations
@@ -54,7 +59,7 @@ class Finding:
 @dataclass
 class Status:
     check: str
-    status: str  # PASS FAIL SKIP ERROR
+    status: str  # PASS FAIL SKIP ERROR "NEEDS HUMAN"
     detail: str = ""
 
 
@@ -65,6 +70,8 @@ class Run:
     reviews: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     raw_lint: list[Finding] = field(default_factory=list)  # every lint finding, baselined or not
+    lint_scope: dict[str, set] = field(default_factory=dict)  # lint check -> files it ran to completion on
+    human: list[tuple[str, str]] = field(default_factory=list)  # (path, reason) that only a person can clear
 
     def add(self, check: str, status: str, detail: str = "") -> None:
         self.statuses.append(Status(check, status, detail))
@@ -75,10 +82,16 @@ class Run:
     def errored(self) -> bool:
         return any(s.status == "ERROR" for s in self.statuses)
 
+    def needs_human(self) -> bool:
+        return any(s.status == "NEEDS HUMAN" for s in self.statuses)
+
     def exit_code(self) -> int:
+        """The first of 1, 3, 4 that applies."""
+        if self.failed():
+            return 1
         if self.errored():
             return 3
-        return 1 if self.failed() else 0
+        return 4 if self.needs_human() else 0
 
 
 # ---------------------------------------------------------------- utilities
@@ -91,8 +104,36 @@ def load_config() -> dict:
         raise HarnessError(f"invalid config {CONFIG_PATH}: {exc}") from exc
 
 
+HEARTBEAT = float(os.environ.get("VERIFY_HEARTBEAT_SECONDS") or 15)
+_T0 = time.time()
+
+
+def progress(msg: str) -> None:
+    """Progress goes to stderr and is flushed at once: a silent check looks stuck and gets cancelled."""
+    print(f"[verify {time.time() - _T0:6.1f}s] {msg}", file=sys.stderr, flush=True)
+
+
+@contextlib.contextmanager
+def stage(run: Run, name: str):
+    began, n = time.time(), len(run.statuses)
+    progress(f"stage: {name} ...")
+    try:
+        yield
+    except BaseException:
+        progress(f"stage: {name} interrupted after {time.time() - began:.1f}s")
+        raise
+    seen = [x.status for x in run.statuses[n:]]
+    result = next((r for r in ("ERROR", "FAIL", "NEEDS HUMAN") if r in seen), "PASS" if "PASS" in seen else "SKIP")
+    progress(f"stage: {name} {result} in {time.time() - began:.1f}s")
+
+
+def _kill_group(proc: subprocess.Popen) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
 def run_cmd(cmd: list[str], timeout: float, cwd: Path | None = None, env: dict | None = None):
-    """Runs an argument list, kills the whole process group on timeout."""
+    """Runs an argument list. Kills the whole process group on timeout or Ctrl+C; prints 'still running' lines."""
     proc = subprocess.Popen(
         cmd,
         cwd=str(cwd or ROOT),
@@ -103,13 +144,28 @@ def run_cmd(cmd: list[str], timeout: float, cwd: Path | None = None, env: dict |
         errors="replace",
         start_new_session=True,
     )
+    label = " ".join([Path(cmd[0]).name, *cmd[1:3]])
+    began = time.time()
     try:
-        out, _ = proc.communicate(timeout=timeout)
+        while True:
+            left = timeout - (time.time() - began)
+            if left <= 0:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            try:
+                out, _ = proc.communicate(timeout=min(HEARTBEAT, left))
+                break
+            except subprocess.TimeoutExpired:
+                if time.time() - began < timeout:
+                    progress(f"still running: {label} ({time.time() - began:.0f}s, limit {timeout:.0f}s)")
     except subprocess.TimeoutExpired:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGKILL)
+        _kill_group(proc)
         proc.communicate()
         raise HarnessError(f"timeout after {timeout:.0f}s: {' '.join(cmd[:4])}") from None
+    except BaseException:  # Ctrl+C or SIGTERM: leave no child behind
+        _kill_group(proc)
+        with contextlib.suppress(Exception):
+            proc.communicate(timeout=5)
+        raise
     return proc.returncode, out
 
 
@@ -355,29 +411,174 @@ def collect_diff(ch: Changes, staged_only: bool) -> dict[str, dict]:
 # ---------------------------------------------------------------- checks: protected + anti-cheat
 
 
-def check_protected(run: Run, cfg: dict, ch: Changes) -> None:
+BASELINE_REL = "tools/verify/baseline.json"
+NOTICE_WHERE = ("prepush", "push")  # the change was already accepted at commit time: notice only
+
+
+def show(spec: str) -> str | None:
+    """Content of `git show <spec>`, or None when it does not exist."""
+    rc, out = run_cmd(["git", "show", spec], 60)
+    return out if rc == 0 else None
+
+
+def _no_duplicates(pairs: list[tuple[str, object]]) -> dict:
+    out: dict = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError(f"duplicate key {k[:60]!r}")
+        out[k] = v
+    return out
+
+
+def parse_baseline_text(text: str) -> dict:
+    data = json.loads(text, object_pairs_hook=_no_duplicates)
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+    return data
+
+
+def _is_count(v: object) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
+def baseline_change_ok(old_text: str | None, new_text: str | None) -> tuple[bool, str]:
+    """A baseline change is accepted without a human only if it is a pure shrink (parsed JSON, not diff lines)."""
+    if old_text is None:
+        return False, "first-time baseline"
+    try:
+        old = parse_baseline_text(old_text)
+    except ValueError as exc:
+        return False, f"the old baseline is invalid: {exc}"
+    if new_text is None:
+        return True, "deleted (an empty baseline)"
+    try:
+        new = parse_baseline_text(new_text)
+    except ValueError as exc:
+        return False, f"invalid baseline: {str(exc)[:80]}"
+    if ("approved_by" in old) != ("approved_by" in new) or old.get("approved_by") != new.get("approved_by"):
+        return False, "approved_by changed"
+    for key, count in new.items():
+        if key == "approved_by":
+            continue
+        if key not in old:
+            return False, f"new key: {key[:70]}"
+        if not _is_count(count) or not _is_count(old[key]) or count > old[key]:
+            return False, f"higher or invalid count: {key[:70]}"
+    return True, "shrink"
+
+
+def changes_vs_head() -> Changes:
+    """Working tree, index and untracked files compared with HEAD (end of turn)."""
+    if not git("rev-parse", "--verify", "-q", "HEAD", check=False).strip():
+        return Changes([], [], [], "")
+    ch, de, rn = parse_name_status(git("diff", "--name-status", "-z", "-M", "HEAD"))
+    untracked = [p for p in git("ls-files", "-o", "--exclude-standard", "-z").split("\0") if p]
+    return Changes(sorted(set(ch + untracked)), sorted(set(de)), rn, "HEAD")
+
+
+def changes_between(base: str) -> Changes:
+    ch, de, rn = parse_name_status(git("diff", "--name-status", "-z", "-M", base, "HEAD"))
+    return Changes(sorted(set(ch)), sorted(set(de)), rn, base)
+
+
+def check_protected(run: Run, cfg: dict, where: str, files: list[str] | None = None, base: str = "") -> None:
+    """Protected-path check. What it compares depends on `where` (see the module doc)."""
+    name = "protected-path"
     paths = cfg.get("protected_paths", [])
-    touched = [p for p in ch.files + ch.deleted if matches(p, paths)]
     if not cfg.get("protected_guard", False):
-        run.add("protected-path", "SKIP", "protected_guard is off (turned on last, after the self-test)")
+        run.add(name, "SKIP", "protected_guard is off (turned on last, after the self-test)")
         return
-    if os.environ.get("ALLOW_SPEC_EDIT") == "1" and not os.environ.get("CI"):
-        run.add("protected-path", "SKIP", "ALLOW_SPEC_EDIT=1 (human override, ignored in CI)")
+    if where == "ci":
+        run.add(name, "SKIP", "checked by the separate protected-paths CI job, with the base branch's verifier")
         return
-    if not ch.base:
-        run.add("protected-path", "SKIP", "no merge base: nothing to compare protected files with")
+    if (
+        os.environ.get("ALLOW_SPEC_EDIT") == "1"
+        and not os.environ.get("CI")
+        and where in ("turn", "precommit", "guard")
+    ):
+        run.add(name, "SKIP", "ALLOW_SPEC_EDIT=1 (human override, ignored in CI)")
         return
-    for p in sorted(set(touched)):
-        run.findings.append(
-            Finding(
-                p,
-                1,
-                "protected-path",
-                "protected path changed",
-                "ask a human to edit it (ALLOW_SPEC_EDIT=1) or revert the change",
-            )
+    if where == "guard":
+        touched = sorted({p for p in files or [] if matches(p, paths)})
+        old_ref, new_of = "HEAD", lambda p: None
+    elif where == "precommit":
+        ch = detect_changes(cfg, staged_only=True)
+        if not ch.base:
+            run.add(name, "SKIP", "no commits yet: nothing to compare protected files with")
+            return
+        touched = sorted({p for p in ch.files + ch.deleted if matches(p, paths)})
+        old_ref, new_of = "HEAD", lambda p: show(f":{p}")
+    elif where == "turn":
+        ch = changes_vs_head()
+        if not ch.base:
+            run.add(name, "SKIP", "no commits yet: nothing to compare protected files with")
+            return
+        touched = sorted({p for p in ch.files + ch.deleted if matches(p, paths)})
+        old_ref = "HEAD"
+        new_of = lambda p: (ROOT / p).read_text(errors="replace") if (ROOT / p).is_file() else None  # noqa: E731 - reads the working tree
+    else:  # prepush, push, pr: commits compared with the merge base
+        base = base or merge_base(cfg)
+        if not base:
+            run.add(name, "SKIP", "no merge base: nothing to compare protected files with")
+            return
+        ch = changes_between(base)
+        touched = sorted({p for p in ch.files + ch.deleted if matches(p, paths)})
+        old_ref, new_of = base, lambda p: show(f"HEAD:{p}")
+    human: list[tuple[str, str]] = []
+    shrunk = False
+    for p in touched:
+        if p == BASELINE_REL and where != "guard":
+            ok, why = baseline_change_ok(show(f"{old_ref}:{p}"), new_of(p))
+            if ok:
+                shrunk = True
+                continue
+            human.append((p, f"baseline changed beyond a shrink ({why})"))
+        else:
+            human.append((p, "protected path changed"))
+    if where in NOTICE_WHERE:
+        for p, _ in human:
+            run.notes.append(f"protected path changed in the pushed commits (accepted at commit time): {p}")
+        run.add(name, "PASS", f"notice only: {len(human)} protected path(s) changed in the pushed commits")
+        return
+    for p, why in human:
+        run.findings.append(Finding(p, 1, name, why, "a human reviews it: see the NEEDS HUMAN commands"))
+    if where != "guard":
+        run.human.extend(human)
+    detail = f"{len(human)} protected path(s) changed" + ("; baseline shrink accepted" if shrunk else "")
+    run.add(name, "NEEDS HUMAN" if human else "PASS", detail)
+
+
+def _dq(text: str) -> str:
+    """Double-quote for a POSIX shell or fish: paths with spaces keep working."""
+    return '"' + re.sub(r'([\\"$`])', r"\\\1", text) + '"'
+
+
+def human_report(items: list[tuple[str, str]], limit: int = 10) -> str:
+    """The NEEDS HUMAN block: the repository root and commands the user can paste from any folder."""
+    root = str(ROOT)
+    prefix = "env " if Path(os.environ.get("SHELL", "")).name in ("fish", "csh", "tcsh") else ""
+    lines = [f"NEEDS HUMAN in {root}"]
+    for path, why in items[:limit]:
+        in_head = (
+            bool(git("cat-file", "-e", f"HEAD:{path}", check=False))
+            or run_cmd(["git", "cat-file", "-e", f"HEAD:{path}"], 30)[0] == 0
         )
-    run.add("protected-path", "FAIL" if touched else "PASS", f"{len(set(touched))} protected path(s) changed")
+        exists = (ROOT / path).exists()
+        g, qp, qr = f"git -C {_dq(root)}", _dq(path), _dq(root)
+        lines.append(f"  {path}: [protected-path] {why}")
+        if in_head:
+            lines.append(f"  Review:  {g} --no-pager diff HEAD -- {qp}")
+            lines.append(f"  Accept:  cd {qr} && git add -- {qp} && {prefix}ALLOW_SPEC_EDIT=1 git commit")
+            lines.append(f"  Discard: {g} restore --staged --worktree -- {qp}")
+        else:
+            lines.append(f"  Review:  cd {qr} && git --no-pager diff --no-index -- /dev/null {qp}")
+            lines.append(f"  Accept:  cd {qr} && git add -- {qp} && {prefix}ALLOW_SPEC_EDIT=1 git commit")
+            lines.append(f"  Discard: cd {qr} && git rm -q -f --ignore-unmatch -- {qp} && rm -f -- {qp}")
+        if not in_head and not exists:
+            lines[-3] = f"  Review:  (the file is gone again; nothing to review) {qp}"
+    if len(items) > limit:
+        lines.append(f"  ... and {len(items) - limit} more protected path(s): git -C {_dq(root)} status --short")
+    return "\n".join(lines)
 
 
 REASON_RE = re.compile(r"(?:--|-|:|\bbecause\b|\breason\b)\s*\S{3,}", re.I)
@@ -577,9 +778,20 @@ def check_deleted_tests(run: Run, ch: Changes) -> None:
 
 
 def load_baseline() -> dict:
+    """The baseline that suppresses findings. A change that is not a pure shrink never counts until a person accepts
+    it (commits it): the last accepted baseline (HEAD's) stays in force, so tampering cannot hide a failure."""
     try:
-        return json.loads(BASELINE_PATH.read_text())
-    except (OSError, ValueError):
+        text: str | None = BASELINE_PATH.read_text()
+    except OSError:
+        text = None
+    head = show(f"HEAD:{BASELINE_REL}")
+    if head is not None and text != head and not baseline_change_ok(head, text)[0]:
+        text = head
+    if text is None:
+        return {}
+    try:
+        return parse_baseline_text(text)
+    except ValueError:
         return {}
 
 
@@ -605,7 +817,9 @@ def apply_baseline(findings: list[Finding], baseline: dict) -> tuple[list[Findin
 # ---------------------------------------------------------------- lint/format checks
 
 
-def finish_lint(run: Run, check: str, findings: list[Finding], nfiles: int, full_scope: bool, baseline: dict) -> None:
+def finish_lint(run: Run, check: str, findings: list[Finding], files: list[str], baseline: dict) -> None:
+    nfiles = len(files)
+    run.lint_scope.setdefault(check, set()).update(files)  # this check ran to completion on these files
     fresh, covered = apply_baseline(findings, baseline)
     run.raw_lint.extend(findings)
     run.findings.extend(fresh)
@@ -647,7 +861,7 @@ def run_gdlint(run: Run, files: list[str], cfg: dict, baseline: dict, cache: Cac
     if rc not in (0, 1) and not found:
         run.add("gdlint", "ERROR", out.strip()[:200])
         return
-    finish_lint(run, "gdlint", found, len(files), False, baseline)
+    finish_lint(run, "gdlint", found, files, baseline)
 
 
 def run_gdformat(run: Run, files: list[str], cfg: dict, baseline: dict) -> None:
@@ -676,7 +890,7 @@ def run_gdformat(run: Run, files: list[str], cfg: dict, baseline: dict) -> None:
     if rc not in (0, 1) and not found:
         run.add("gdformat", "ERROR", out.strip()[:200])
         return
-    finish_lint(run, "gdformat", found, len(files), False, baseline)
+    finish_lint(run, "gdformat", found, files, baseline)
 
 
 def run_ruff(run: Run, files: list[str], cfg: dict, baseline: dict) -> None:
@@ -705,14 +919,14 @@ def run_ruff(run: Run, files: list[str], cfg: dict, baseline: dict) -> None:
     if rc not in (0, 1) and not found:
         run.add("py-lint", "ERROR", out.strip()[:200])
     else:
-        finish_lint(run, "py-lint", found, len(files), False, baseline)
+        finish_lint(run, "py-lint", found, files, baseline)
     rc, out = run_cmd([exe, "format", "--check", *files], cfg["timeouts"]["ruff"])
     found = [
         Finding(m.group(1), 1, "py-format", "file would be reformatted", f"ruff format {m.group(1)}")
         for ln in out.splitlines()
         if (m := re.match(r"Would reformat: (.+)$", ln.strip()))
     ]
-    finish_lint(run, "py-format", found, len(files), False, baseline)
+    finish_lint(run, "py-format", found, files, baseline)
 
 
 def run_json_parse(run: Run, files: list[str]) -> None:
@@ -721,6 +935,8 @@ def run_json_parse(run: Run, files: list[str]) -> None:
         return
     bad = 0
     for p in files:
+        if p == BASELINE_REL and (ROOT / p).read_text(errors="replace") != (show(f"HEAD:{p}") or ""):
+            continue  # an unaccepted baseline change is judged by the protected-path check (NEEDS HUMAN), not here
         try:
             json.loads((ROOT / p).read_text())
         except (ValueError, OSError) as exc:
@@ -939,6 +1155,47 @@ def run_unittest(run: Run, cfg: dict) -> None:
     run.add("py-unittest", "FAIL" if rc else "PASS", out.strip().splitlines()[-1] if out.strip() else "")
 
 
+# ---------------------------------------------------------------- push reuse
+
+LOCK_NAMES = ("requirements*.txt", "*.lock", "package-lock.json", "pnpm-lock.yaml", "Pipfile.lock")
+
+
+def full_pass_key() -> tuple[str, str] | None:
+    """(key, HEAD) that identifies a full pass, or None when the working tree is not clean."""
+    head = git("rev-parse", "HEAD", check=False).strip()
+    if not head or git("status", "--porcelain", "-z", check=False):
+        return None
+    h = hashlib.blake2b(digest_size=16)
+    h.update(head.encode())
+    h.update(CONFIG_PATH.read_bytes())
+    tracked = [p for p in git("ls-files", "-z").split("\0") if p]
+    locks = [p for p in tracked if any(glob_to_re(n).match(Path(p).name) for n in LOCK_NAMES)]
+    h.update(hash_files(locks).encode())
+    for name in ("gdlint", "gdformat", "ruff"):
+        h.update(f"{name}={tool_version(tool(name))};".encode())
+    h.update(f"godot={tool_version(godot_bin())}".encode())
+    return h.hexdigest(), head
+
+
+def reusable_full_pass(pushed: list[str]) -> str:
+    """The HEAD of an identical recorded full pass, or ''."""
+    key = full_pass_key()
+    if not key or any(sha != key[1] for sha in pushed):
+        return ""
+    try:
+        rec = json.loads((VDIR / "full_pass.json").read_text())
+    except (OSError, ValueError):
+        return ""
+    return key[1] if rec.get("key") == key[0] else ""
+
+
+def record_full_pass() -> None:
+    key = full_pass_key()
+    if key:
+        VDIR.mkdir(exist_ok=True)
+        (VDIR / "full_pass.json").write_text(json.dumps({"key": key[0], "head": key[1], "time": time.time()}))
+
+
 # ---------------------------------------------------------------- stages
 
 
@@ -971,10 +1228,13 @@ def spec_stage(run: Run, cfg: dict) -> None:
 
 
 def print_report(run: Run, mode: str, started: float, notes: list[str]) -> None:
+    code = run.exit_code()
+    if code:
+        print(f"Repository: {ROOT}")  # a failure report starts with the repository: several worktrees may be open
     for n in notes + run.notes:
         print(f"NOTE {n}")
     for s in run.statuses:
-        print(f"{s.status:5} {s.check}" + (f" - {s.detail}" if s.detail else ""))
+        print(f"{s.status:11} {s.check}" + (f" - {s.detail}" if s.detail else ""))
     for r in run.reviews[:20]:
         print(f"REVIEW {r}")
     if run.findings:
@@ -984,37 +1244,65 @@ def print_report(run: Run, mode: str, started: float, notes: list[str]) -> None:
             print(f"... {len(run.findings) - MAX_SHOWN} more, {len(run.findings)} findings total", file=sys.stderr)
         else:
             print(f"{len(run.findings)} finding(s) total", file=sys.stderr)
+    human = human_report(run.human) if run.human else ""
+    if human:
+        print(human, file=sys.stderr)
     VDIR.mkdir(exist_ok=True)
     (VDIR / "report.json").write_text(
         json.dumps(
             {
                 "mode": mode,
-                "exit": run.exit_code(),
+                "exit": code,
+                "root": str(ROOT),
                 "seconds": round(time.time() - started, 1),
                 "statuses": [asdict(s) for s in run.statuses],
                 "findings": [asdict(f) for f in run.findings],
                 "reviews": run.reviews,
                 "notes": notes + run.notes,
+                "human_report": human,
             },
             indent=1,
         )
     )
-    word = {0: "PASS", 1: "FAIL", 3: "ERROR"}[run.exit_code()]
-    print(f"RESULT {word} (exit {run.exit_code()}) in {time.time() - started:.1f}s")
+    word = {0: "PASS", 1: "FAIL", 3: "ERROR", 4: "NEEDS HUMAN"}[code]
+    print(f"RESULT {word} (exit {code}) in {time.time() - started:.1f}s")
 
 
 def shrink_baseline(run: Run) -> None:
-    """The baseline only ever shrinks on its own: fixed findings drop out, nothing is added."""
+    """Only a local full run shrinks the baseline, and only entries whose check ran to completion on that file
+    (or whose file is gone). Nothing is ever added or raised here."""
+    if os.environ.get("CI"):
+        return
     old = load_baseline()
+    try:
+        on_disk = parse_baseline_text(BASELINE_PATH.read_text())
+    except (OSError, ValueError):
+        return
+    if on_disk != old:
+        return  # a baseline change that still waits for a person is never overwritten
     counts: dict[str, int] = {}
     for f in run.raw_lint:
         counts[baseline_key(f)] = counts.get(baseline_key(f), 0) + 1
-    new = {k: min(int(v), counts.get(k, 0)) for k, v in old.items() if k != "approved_by" and counts.get(k, 0) > 0}
-    if new != {k: v for k, v in old.items() if k != "approved_by"}:
-        BASELINE_PATH.write_text(
-            json.dumps({"approved_by": old.get("approved_by"), **dict(sorted(new.items()))}, indent=1) + "\n"
-        )
-        run.notes.append(f"baseline shrank: {len(old) - 1 - len(new)} fixed entr(ies) removed")
+    new: dict[str, int] = {}
+    changed = 0
+    for key, value in old.items():
+        if key == "approved_by":
+            continue
+        check, path, _ = [*key.split("|", 2), "", ""][:3]
+        if not (ROOT / path).exists():
+            changed += 1  # the file was deleted
+            continue
+        now = int(value)
+        if path in run.lint_scope.get(check, ()):
+            now = min(now, counts.get(key, 0))
+        if now < int(value):
+            changed += 1
+        if now > 0:
+            new[key] = now
+    if changed:
+        head = {"approved_by": old["approved_by"]} if "approved_by" in old else {}
+        BASELINE_PATH.write_text(json.dumps({**head, **dict(sorted(new.items()))}, indent=1) + "\n")
+        run.notes.append(f"baseline shrunk by {changed} entries; include tools/verify/baseline.json in the next commit")
 
 
 def update_baseline(run: Run, approved_by: str | None, findings_all: list[Finding]) -> None:
@@ -1039,6 +1327,8 @@ def do_checks(mode: str, args, cfg: dict) -> int:
     run = Run()
     notes: list[str] = []
     staged = mode == "staged"
+    full = mode == "full"
+    where = args.where or {"staged": "precommit", "full": "turn"}.get(mode, "")
     if mode == "fast":
         files = [safe_path(f) for f in (args.files or []) if (ROOT / f).is_file()]
         ch = Changes(files, [], [], "")
@@ -1046,20 +1336,27 @@ def do_checks(mode: str, args, cfg: dict) -> int:
         ch = detect_changes(cfg, staged_only=staged)
     if ch.note:
         notes.append(ch.note)
-    full = mode == "full"
     with lock():
+        if full and where == "prepush":
+            same = reusable_full_pass(args.pushed)
+            if same:
+                print(f"REUSED: identical full pass for {same[:12]} (clean tree, same config, lockfiles, tools)")
+                print("RESULT PASS (exit 0) in 0.0s")
+                return 0
         cache = Cache()
         baseline = load_baseline()
         if mode in ("staged", "full"):
-            diffs = collect_diff(ch, staged)
-            check_protected(run, cfg, ch)
-            check_anti_cheat(run, diffs)
-            check_deleted_tests(run, ch)
-            if run.failed():
+            with stage(run, "1 protected paths and anti-cheat"):
+                diffs = collect_diff(ch, staged)
+                check_protected(run, cfg, where)
+                check_anti_cheat(run, diffs)
+                check_deleted_tests(run, ch)
+            if run.failed() or run.errored():  # NEEDS HUMAN does not stop the run: the rest still gets checked
                 print_report(run, mode, started, notes)
                 return run.exit_code()
         if full:
-            spec_stage(run, cfg)
+            with stage(run, "2 spec extraction"):
+                spec_stage(run, cfg)
             lint_files = [
                 p
                 for p in git("ls-files", "-co", "--exclude-standard", "-z").split("\0")
@@ -1067,37 +1364,38 @@ def do_checks(mode: str, args, cfg: dict) -> int:
                 and (ROOT / p).is_file()
                 and not p.startswith(("ml_training/.venv", "build/", ".verify/", ".venv-verify/"))
             ]
-            if not ch.base:
-                pass
         else:
             lint_files = ch.files
         by = scope_checks(cfg, lint_files, run)
-        if not full:
-            by = {k: v for k, v in by.items()}
-        if mode == "full" or by.get("gdlint") or by.get("gdformat"):
-            run_gdlint(run, by.get("gdlint", []), cfg, baseline, cache)
-            run_gdformat(run, by.get("gdformat", []), cfg, baseline)
-        pyfiles = [f for f in by.get("py-lint", []) if any(f.startswith(r + "/") for r in cfg["python_roots"])]
-        run_ruff(run, pyfiles, cfg, baseline)
-        run_json_parse(run, by.get("json-parse", []))
-        godot_parse_files = by.get("godot-parse", [])
-        if full or godot_parse_files:
-            dst = run_godot_parse(run, cfg, None if full else godot_parse_files, cache)
-        else:
-            dst = None
-            run.add("godot-parse", "SKIP", "no .gd/.tscn/.tres in scope")
+        with stage(run, "3 linters and type-checks"):
+            if mode == "full" or by.get("gdlint") or by.get("gdformat"):
+                run_gdlint(run, by.get("gdlint", []), cfg, baseline, cache)
+                run_gdformat(run, by.get("gdformat", []), cfg, baseline)
+            pyfiles = [f for f in by.get("py-lint", []) if any(f.startswith(r + "/") for r in cfg["python_roots"])]
+            run_ruff(run, pyfiles, cfg, baseline)
+            run_json_parse(run, by.get("json-parse", []))
+            godot_parse_files = by.get("godot-parse", [])
+            if full or godot_parse_files:
+                dst = run_godot_parse(run, cfg, None if full else godot_parse_files, cache)
+            else:
+                dst = None
+                run.add("godot-parse", "SKIP", "no .gd/.tscn/.tres in scope")
         if full and not run.failed() and not run.errored():
-            run_unittest(run, cfg)
-            run_godot_tests(run, cfg, cache, dst)
-            if not run.failed() and not run.errored():
+            with stage(run, "4 unit and property tests"):
+                run_unittest(run, cfg)
+                run_godot_tests(run, cfg, cache, dst)
+            if not run.failed() and not run.errored() and where != "ci":
                 shrink_baseline(run)
         elif full:
             run.add("tests", "SKIP", "an earlier stage failed (stages stop at the first failing stage)")
     print_report(run, mode, started, notes)
+    if full and run.exit_code() == 0 and where in ("turn", "prepush"):
+        record_full_pass()
     return run.exit_code()
 
 
-def do_protected(base_ref: str) -> int:
+def do_protected(base_ref: str, notice: bool) -> int:
+    """CI's protected-paths job: a pull request against its merge base, or (notice) a direct push."""
     started = time.time()
     run = Run()
     cfg = load_config()
@@ -1106,17 +1404,14 @@ def do_protected(base_ref: str) -> int:
         run.add("protected-path", "ERROR", f"no merge base with {base_ref}")
         print_report(run, "protected", started, [])
         return run.exit_code()
-    raw = git("diff", "--name-status", "-z", "-M", base, "HEAD")
-    ch_, de, _ = parse_name_status(raw)
-    ch = Changes(ch_, de, [], base)
     cfg["protected_guard"] = True
-    check_protected(run, cfg, ch)
+    check_protected(run, cfg, "push" if notice else "pr", base=base)
     print_report(run, "protected", started, [])
     return run.exit_code()
 
 
 def do_guard(files: list[str]) -> int:
-    """Is any of these paths protected? (pre-edit hooks). Exit 1 + findings when it is."""
+    """Is any of these paths protected? (pre-edit hooks). Nonzero + findings when it is."""
     started = time.time()
     run = Run()
     cfg = load_config()
@@ -1127,8 +1422,7 @@ def do_guard(files: list[str]) -> int:
             rel.append(str((p if p.is_absolute() else ROOT / p).resolve().relative_to(ROOT.resolve())))
         except ValueError:
             continue  # outside the repository: not ours to protect
-    ch = Changes(rel, [], [], "guard")
-    check_protected(run, cfg, ch)
+    check_protected(run, cfg, "guard", files=rel)
     print_report(run, "guard", started, [])
     return run.exit_code()
 
@@ -1208,7 +1502,12 @@ FIX_PY = '"""Fixture."""\n\n\ndef add(a: int, b: int) -> int:\n    return a + b\
 
 def sh(cwd: Path, *cmd: str, env: dict | None = None) -> tuple[int, str]:
     # The fixture repo must never see the outer run's overrides.
-    return run_cmd(list(cmd), 300, cwd=cwd, env={"VERIFY_ROOT": "", "VERIFY_CONFIG": "", **_tool_env(), **(env or {})})
+    return run_cmd(
+        list(cmd),
+        300,
+        cwd=cwd,
+        env={"VERIFY_ROOT": "", "VERIFY_CONFIG": "", "ALLOW_SPEC_EDIT": "", "CI": "", **_tool_env(), **(env or {})},
+    )
 
 
 def _tool_env() -> dict:
@@ -1319,12 +1618,14 @@ def do_selftest() -> int:
         sh(repo3, "git", "add", "-A")
         rc, out = vrun(repo3, "--mode", "staged")
         expect(
-            "protected-file edit fails [protected-path]", rc == 1 and "protected-path" in _read_err(repo3), f"rc={rc}"
+            "protected-file edit needs a human [protected-path, exit 4]",
+            rc == 4 and "protected-path" in _read_err(repo3),
+            f"rc={rc}",
         )
         rc, out = vrun(repo3, "--mode", "staged", env={"ALLOW_SPEC_EDIT": "1"})
         expect("ALLOW_SPEC_EDIT=1 lets a human through", rc == 0, f"rc={rc} {out[-200:]}")
         rc, out = vrun(repo3, "--mode", "staged", env={"ALLOW_SPEC_EDIT": "1", "CI": "true"})
-        expect("ALLOW_SPEC_EDIT is ignored in CI", rc == 1, f"rc={rc}")
+        expect("ALLOW_SPEC_EDIT is ignored in CI", rc == 4, f"rc={rc}")
         # missing required tool
         rc, out = vrun(
             repo, "--mode", "full", env={"GODOT_BIN": "/nonexistent/godot", "PATH": "/usr/bin:/bin", "HOME": str(tmp)}
@@ -1361,6 +1662,7 @@ def do_selftest() -> int:
         rc, out = vrun(repo4, "--mode", "full")
         expect("deleted test is reported for review", "test file deleted" in out, out[-300:])
         # adapter fixtures
+        v22_selftest(repo, tmp, expect)
         results.extend(adapter_selftest(repo, tmp))
     for name, ok, detail in results:
         print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  [{detail}]" if not ok and detail else ""))
@@ -1370,6 +1672,305 @@ def do_selftest() -> int:
         f"in {time.time() - started:.1f}s"
     )
     return 1 if bad else 0
+
+
+# ---------------------------------------------------------------- selftest: v2.2 cases 5 to 10 (adapters are case 4)
+
+
+def _clone(repo: Path, dst: Path, guard: bool = False) -> Path:
+    shutil.copytree(repo, dst, symlinks=True)
+    if guard:
+        cfgp = dst / "tools/verify/config.json"
+        c = json.loads(cfgp.read_text())
+        c["protected_guard"] = True
+        cfgp.write_text(json.dumps(c, indent=1))
+        sh(dst, "git", "add", "-A")
+        sh(dst, "git", "commit", "-q", "-m", "guard on")
+    return dst
+
+
+def _baselined(repo: Path, dst: Path) -> Path:
+    """A guarded fixture whose scripts/legacy.gd has a recorded (baselined) lint failure. Built once, then copied."""
+    master = dst.parent / "_baselined_master"
+    if not master.exists():
+        _clone(repo, master)
+        (master / "scripts/legacy.gd").write_text("extends Node\n\nfunc BadName() -> void:\n\tpass\n")
+        vrun(master, "--mode", "full", "--update-baseline", "--approved-by", "selftest")
+        cfgp = master / "tools/verify/config.json"
+        c = json.loads(cfgp.read_text())
+        c["protected_guard"] = True
+        cfgp.write_text(json.dumps(c, indent=1))
+        sh(master, "git", "add", "-A")
+        sh(master, "git", "commit", "-q", "-m", "baselined legacy failure")
+    shutil.copytree(master, dst, symlinks=True)
+    return dst
+
+
+def _human_cmds(out: str, path: str) -> dict[str, str]:
+    cmds: dict[str, str] = {}
+    current = ""
+    for ln in out.splitlines():
+        head = re.match(r"^  (.+?): \[protected-path\] ", ln)
+        if head:
+            current = head.group(1)
+            continue
+        m = re.match(r"\s+(Review|Accept|Discard):\s+(.*)$", ln)
+        if m and current == path:
+            cmds[m.group(1)] = m.group(2)
+    return cmds
+
+
+def v22_selftest(repo: Path, tmp: Path, expect) -> None:
+    editor = tmp / "editor.sh"
+    editor.write_text('#!/bin/sh\nprintf "selftest accept\\n" > "$1"\n')
+    editor.chmod(0o755)
+    cmdenv = {"GIT_EDITOR": str(editor)}
+    # 5. baseline round trip
+    b = _baselined(repo, tmp / "b5")
+    bl = b / "tools/verify/baseline.json"
+    before = bl.read_bytes()
+    rc, out = vrun(b, "--mode", "full")
+    expect(
+        "baseline: a baselined failure does not fail the run",
+        rc == 0 and bl.read_bytes() == before,
+        f"rc={rc} {out[-300:]}",
+    )
+    (b / "scripts/legacy.gd").write_text(FIX_OK_GD)
+    rc, out = vrun(b, "--mode", "full")
+    keys = [k for k in json.loads(bl.read_text()) if k != "approved_by"]
+    expect(
+        "baseline round trip: the fixed failure shrinks the baseline and the run exits 0",
+        rc == 0
+        and not keys
+        and re.search(r"baseline shrunk by 2 entries; include tools/verify/baseline.json in the next commit", out)
+        is not None,
+        f"rc={rc} keys={keys} {out[-300:]}",
+    )
+    shrunk = bl.read_bytes()
+    rc, out = vrun(b, "--mode", "full")
+    expect(
+        "baseline round trip: a second run changes nothing",
+        rc == 0 and bl.read_bytes() == shrunk and "baseline shrunk" not in out,
+        f"rc={rc}",
+    )
+    sh(b, "git", "add", "-A")
+    rc, out = vrun(b, "--mode", "staged")
+    expect(
+        "baseline round trip: pre-commit accepts the shrink without an override",
+        rc == 0,
+        f"rc={rc} {out[-300:]} {_read_err(b)}",
+    )
+    # 6. tampering
+    tamper = {
+        "added key": lambda d: {**d, "gdlint|scripts/other.gd|new problem (rule)": 1},
+        "raised count": lambda d: {k: (v + 1 if k != "approved_by" else v) for k, v in d.items()},
+        "invalid json": None,
+    }
+    for name, edit in tamper.items():
+        base_b = _baselined(repo, tmp / f"t6b_{name.split()[0]}")
+        data = json.loads((base_b / "tools/verify/baseline.json").read_text())
+        (base_b / "tools/verify/baseline.json").write_text(
+            "{" if edit is None else json.dumps(edit(data), indent=1) + "\n"
+        )
+        sh(base_b, "git", "add", "-A")
+        rc, out = vrun(base_b, "--mode", "staged")
+        expect(
+            f"baseline tampering ({name}) needs a human [exit 4]",
+            rc == 4 and "protected-path" in _read_err(base_b),
+            f"rc={rc}",
+        )
+    dup = _baselined(repo, tmp / "t6dup")
+    text = (dup / "tools/verify/baseline.json").read_text()
+    first = next(ln for ln in text.splitlines() if "gdlint" in ln).strip().rstrip(",")
+    (dup / "tools/verify/baseline.json").write_text(text.replace(first, first + ",\n " + first, 1))
+    sh(dup, "git", "add", "-A")
+    rc, out = vrun(dup, "--mode", "staged")
+    expect("baseline tampering (duplicate key) needs a human [exit 4]", rc == 4, f"rc={rc}")
+    fl = _baselined(repo, tmp / "t6fail")
+    (fl / "scripts/legacy.gd").write_text(FIX_OK_GD)
+    (fl / "scripts/new_bad.gd").write_text("extends Node\n\nfunc NewBad() -> void:\n\tpass\n")
+    snap = (fl / "tools/verify/baseline.json").read_bytes()
+    rc, out = vrun(fl, "--mode", "full")
+    expect(
+        "baseline untouched when a linter fails",
+        rc == 1 and (fl / "tools/verify/baseline.json").read_bytes() == snap,
+        f"rc={rc}",
+    )
+    sk = _baselined(repo, tmp / "t6skip")
+    (sk / "scripts/legacy.gd").write_text(FIX_OK_GD)
+    snap = (sk / "tools/verify/baseline.json").read_bytes()
+    rc, out = vrun(sk, "--mode", "full", env={"VERIFY_TOOL_PATH": "", "PATH": "/usr/bin:/bin", "HOME": str(tmp)})
+    expect(
+        "baseline untouched when a linter could not run",
+        rc == 3 and (sk / "tools/verify/baseline.json").read_bytes() == snap,
+        f"rc={rc}",
+    )
+    # 7. override, with the real git hooks
+    h = _clone(repo, tmp / "h7", guard=True)
+    shutil.copytree(ROOT / ".githooks", h / ".githooks")
+    sh(h, "git", "add", "-A")
+    sh(h, "git", "commit", "-q", "-m", "hooks")
+    sh(h, "git", "config", "core.hooksPath", ".githooks")
+    remote = tmp / "remote.git"
+    sh(tmp, "git", "init", "-q", "--bare", "-b", "main", str(remote))
+    sh(h, "git", "remote", "add", "origin", str(remote))
+    rc, out = sh(h, "git", "push", "-q", "origin", "main")
+    expect("override: the first push works without an override", rc == 0, f"rc={rc} {out[-300:]}")
+    (h / "evals/README.md").write_text("changed by a human\n")
+    sh(h, "git", "add", "-A")
+    rc, out = sh(h, "git", "commit", "-q", "-m", "protected edit")
+    expect(
+        "override: a protected edit is blocked at pre-commit", rc != 0 and "NEEDS HUMAN" in out, f"rc={rc} {out[-300:]}"
+    )
+    rc, out = sh(h, "git", "commit", "-q", "-m", "protected edit", env={"ALLOW_SPEC_EDIT": "1"})
+    expect("override: ALLOW_SPEC_EDIT=1 accepts it at pre-commit", rc == 0, f"rc={rc} {out[-300:]}")
+    rc, out = sh(h, "git", "push", "-q", "origin", "main")
+    expect("override: the accepted change is not blocked again at pre-push", rc == 0, f"rc={rc} {out[-300:]}")
+    (h / "evals/README.md").write_text("changed again\n")
+    (h / "scripts/lint_bad2.gd").write_text("extends Node\n\nfunc BadName2() -> void:\n\tpass\n")
+    sh(h, "git", "add", "-A")
+    rc, out = sh(h, "git", "commit", "-q", "-m", "x", env={"ALLOW_SPEC_EDIT": "1"})
+    expect("override: it does not hide a planted lint error", rc != 0 and "gdlint" in out, f"rc={rc} {out[-300:]}")
+    # 8. messages
+    m = _clone(repo, tmp / "m8", guard=True)
+    (m / "evals/README.md").write_text("edited\n")
+    (m / "evals/second doc.md").write_text("new file\n")
+    rc, out = sh(tmp, sys.executable, str(m / "tools/verify/verify.py"), "--mode", "full")
+    expect(
+        "messages: NEEDS HUMAN names the repository root (run from another folder)",
+        rc == 4 and f"NEEDS HUMAN in {m}" in out,
+        f"rc={rc} {out[-300:]}",
+    )
+    expect(
+        "messages: the later stages still ran after NEEDS HUMAN",
+        re.search(r"^PASS +godot-test\b", out, re.M) is not None,
+        out[-400:],
+    )
+    c1, c2 = _human_cmds(out, "evals/README.md"), _human_cmds(out, "evals/second doc.md")
+    expect(
+        "messages: Review, Accept and Discard are printed for each path", len(c1) == 3 and len(c2) == 3, f"{c1} {c2}"
+    )
+    if len(c1) == 3 and len(c2) == 3:
+        rc, rev = sh(tmp, "bash", "-c", c1["Review"])
+        expect("messages: Review works from another folder", rc == 0 and "edited" in rev, f"rc={rc} {rev[-200:]}")
+        rc, rev = sh(tmp, "bash", "-c", c2["Review"])
+        expect(
+            "messages: Review works for a new file with a space in its name", "new file" in rev, f"rc={rc} {rev[-200:]}"
+        )
+        sh(tmp, "bash", "-c", c2["Discard"])
+        sh(tmp, "bash", "-c", c1["Discard"])
+        expect(
+            "messages: Discard restores the file and removes the new one",
+            (m / "evals/README.md").read_text() == "evals\n" and not (m / "evals/second doc.md").exists(),
+        )
+        (m / "evals/README.md").write_text("edited\n")
+        rc, acc = sh(tmp, "bash", "-c", c1["Accept"], env=cmdenv)
+        head = sh(m, "git", "log", "-1", "--format=%s")[1].strip()
+        expect(
+            "messages: Accept commits the change",
+            rc == 0 and head == "selftest accept",
+            f"rc={rc} {acc[-200:]} head={head}",
+        )
+    # 9. progress and cancel
+    c = _clone(repo, tmp / "c9")
+    (c / "tests/test_slow.gd").write_text(
+        "extends SceneTree\n\n\nfunc _initialize() -> void:\n\tOS.delay_msec(120000)\n\tquit(0)\n"
+    )
+    snaps = {n: (c / n).read_bytes() for n in (".verify/cache.json",) if (c / n).exists()}
+    import threading
+
+    proc = subprocess.Popen(
+        [sys.executable, str(c / "tools/verify/verify.py"), "--mode", "full"],
+        cwd=str(c),
+        env={
+            **os.environ,
+            "VERIFY_ROOT": "",
+            "VERIFY_CONFIG": "",
+            **_tool_env(),
+            "VERIFY_HEARTBEAT_SECONDS": "1",
+            "ALLOW_SPEC_EDIT": "",
+            "CI": "",
+        },
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    lines: list[str] = []
+    threading.Thread(target=lambda: [lines.append(x) for x in proc.stderr], daemon=True).start()
+    deadline = time.time() + 150
+    while time.time() < deadline and not any("still running" in x for x in lines) and proc.poll() is None:
+        time.sleep(0.5)
+    early = "".join(lines)
+    expect(
+        "progress: a slow check prints its stage name and a 'still running' line",
+        "still running" in early and "stage" in early.lower(),
+        early[-300:],
+    )
+    proc.send_signal(signal.SIGINT)
+    try:
+        proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+    time.sleep(1)
+    err = "".join(lines)
+    alive = sh(tmp, "pgrep", "-f", str(c))[1].strip()
+    expect(
+        "cancel: Ctrl+C exits 130 without a traceback",
+        proc.returncode == 130 and "Cancelled: not verified" in err and "Traceback" not in err,
+        f"rc={proc.returncode} {err[-300:]}",
+    )
+    expect("cancel: no child process is left running", alive == "", alive)
+    expect("cancel: the cache is unchanged", all((c / n).read_bytes() == v for n, v in snaps.items()))
+    # 10. push reuse
+    r = _clone(repo, tmp / "r10", guard=True)
+    full = ("--mode", "full", "--where", "prepush")
+    rc, out = vrun(r, *full)
+    expect("push reuse: the first pre-push runs in full", rc == 0 and "REUSED" not in out, f"rc={rc} {out[-200:]}")
+    rc, out = vrun(r, *full)
+    expect("push reuse: an identical clean pass is reused", rc == 0 and "REUSED" in out, f"rc={rc} {out[-200:]}")
+    head = sh(r, "git", "rev-parse", "HEAD")[1].strip()
+    rc, out = vrun(r, *full, "--pushed", head)
+    expect("push reuse: pushing the same commit is reused", rc == 0 and "REUSED" in out, f"rc={rc}")
+    rc, out = vrun(r, *full, "--pushed", "0123456789abcdef0123456789abcdef01234567")
+    expect("push reuse: a different pushed commit runs in full", rc == 0 and "REUSED" not in out, f"rc={rc}")
+    (r / "notes.txt").write_text("untracked\n")
+    rc, out = vrun(r, *full)
+    expect("push reuse: a dirty working tree runs in full", rc == 0 and "REUSED" not in out, f"rc={rc}")
+    (r / "notes.txt").unlink()
+    vrun(r, *full)
+    cfg2 = tmp / "cfg2.json"
+    c2 = load_config()
+    c2["stop_loop_limit"] = 4
+    cfg2.write_text(json.dumps(c2))
+    rc, out = vrun(r, *full, env={"VERIFY_CONFIG": str(cfg2)})
+    expect("push reuse: a changed config runs in full", rc == 0 and "REUSED" not in out, f"rc={rc}")
+    shim = tmp / "shim"
+    shim.mkdir()
+    real = tool("gdlint") or "gdlint"
+    (shim / "gdlint").write_text(
+        f'#!/bin/sh\nif [ "$1" = "--version" ]; then echo "gdlint 0.0.1-selftest"; else exec "{real}" "$@"; fi\n'
+    )
+    (shim / "gdlint").chmod(0o755)
+    vrun(r, *full)
+    rc, out = vrun(r, *full, env={"VERIFY_TOOL_PATH": str(shim) + os.pathsep + _tool_env()["VERIFY_TOOL_PATH"]})
+    expect("push reuse: a changed tool version runs in full", rc == 0 and "REUSED" not in out, f"rc={rc} {out[-200:]}")
+    vrun(r, *full)
+    sh(r, "git", "commit", "-q", "--allow-empty", "-m", "another commit")
+    rc, out = vrun(r, *full)
+    expect("push reuse: a new commit runs in full", rc == 0 and "REUSED" not in out, f"rc={rc}")
+    # CI rules: the protected job, with the base branch's verifier
+    pr = _clone(repo, tmp / "pr", guard=True)
+    sh(pr, "git", "checkout", "-q", "-b", "feature")
+    (pr / "evals/README.md").write_text("pr change\n")
+    sh(pr, "git", "add", "-A")
+    sh(pr, "git", "commit", "-q", "-m", "protected pr")
+    rc, out = vrun(pr, "--mode", "protected", "--base", "main", env={"CI": "true"})
+    expect("CI: a pull request that changes a protected path needs a human [exit 4]", rc == 4, f"rc={rc} {out[-200:]}")
+    rc, out = vrun(pr, "--mode", "protected", "--base", "main", "--notice", env={"CI": "true"})
+    expect("CI: a direct push to the base branch is a notice only [exit 0]", rc == 0, f"rc={rc} {out[-200:]}")
+    rc, out = vrun(pr, "--mode", "protected", "--base", "main", env={"CI": "true", "ALLOW_SPEC_EDIT": "1"})
+    expect("CI: ALLOW_SPEC_EDIT has no effect in CI", rc == 4, f"rc={rc}")
 
 
 def _read_err(repo: Path) -> str:
@@ -1394,7 +1995,15 @@ def adapter_selftest(repo: Path, tmp: Path) -> list[tuple[str, bool, str]]:
             capture_output=True,
             text=True,
             cwd=str(cwd),
-            env={**os.environ, "VERIFY_ROOT": "", "VERIFY_CONFIG": "", **_tool_env(), **(env or {})},
+            env={
+                **os.environ,
+                "VERIFY_ROOT": "",
+                "VERIFY_CONFIG": "",
+                "ALLOW_SPEC_EDIT": "",
+                "CI": "",
+                **_tool_env(),
+                **(env or {}),
+            },
             timeout=300,
         )
         return proc.returncode, proc.stdout + proc.stderr
@@ -1422,6 +2031,10 @@ def adapter_selftest(repo: Path, tmp: Path) -> list[tuple[str, bool, str]]:
     res.append(("adapter: ALLOW_SPEC_EDIT=1 allows the edit", rc == 0, f"rc={rc}"))
     rc, out = call("after", load("post_edit_clean.json", repo), repo)
     res.append(("adapter: clean post-edit returns exit 0", rc == 0, f"rc={rc} {out[-150:]}"))
+    outside = load("post_edit_clean.json", repo)
+    outside["tool_input"]["file_path"] = str(tmp / "outside.md")
+    rc, out = call("after", outside, repo)
+    res.append(("adapter: an edit outside the repository is ignored (exit 0)", rc == 0, f"rc={rc} {out[-150:]}"))
     bad_repo = tmp / "adapter_bad"
     shutil.copytree(repo, bad_repo, symlinks=True)
     (bad_repo / "scripts/ok.gd").write_text("extends Node\n\nfunc Bad() -> void:\n\tpass\n")
@@ -1452,6 +2065,53 @@ def adapter_selftest(repo: Path, tmp: Path) -> list[tuple[str, bool, str]]:
     )
     rc, out = call("stop", load("stop_first.json", repo), repo)
     res.append(("adapter: clean stop exits silently", rc == 0 and '"block"' not in out, f"rc={rc} {out[-150:]}"))
+    # Bash commands cannot set the override or skip the git hooks
+    for fixture, want in (("pre_bash_allow.json", 2), ("pre_bash_noverify.json", 2), ("pre_bash_ok.json", 0)):
+        rc, out = call("before", load(fixture, guard_repo), guard_repo)
+        res.append((f"adapter: shell command {fixture} gives exit {want}", rc == want, f"rc={rc} {out[-150:]}"))
+    # a failure report names the repository
+    rc, first = call("stop", load("stop_first.json", bad_repo), bad_repo)
+    res.append(("adapter: the failure report names the repository root", str(bad_repo) in first, first[-200:]))
+    # NEEDS HUMAN: the agent may stop on the first attempt, and the report is shown once
+    nh = tmp / "adapter_human"
+    shutil.copytree(guard_repo, nh, symlinks=True)
+    sh(nh, "git", "add", "-A")
+    sh(nh, "git", "commit", "-q", "-m", "guard on")
+    (nh / "evals/README.md").write_text("changed by someone\n")
+    rc, out = call("stop", load("stop_first.json", nh), nh)
+    res.append(
+        (
+            "adapter: NEEDS HUMAN lets the agent stop on the first attempt and shows the report",
+            rc == 0 and '"decision"' not in out and "NEEDS HUMAN" in out and str(nh) in out,
+            f"rc={rc} {out[-300:]}",
+        )
+    )
+    rc, again = call("stop", load("stop_repeat.json", nh), nh)
+    res.append(
+        (
+            "adapter: the NEEDS HUMAN report is shown only once",
+            rc == 0 and "NEEDS HUMAN" not in again and '"decision"' not in again,
+            f"rc={rc} {again[-200:]}",
+        )
+    )
+    # a baseline shrink made at end of turn does not trigger another run
+    bl = _baselined(repo, tmp / "adapter_baseline")
+    (bl / "scripts/legacy.gd").write_text(FIX_OK_GD)
+    rc, out = call("stop", load("stop_first.json", bl), bl)
+    shrunk = "gdlint" not in (bl / "tools/verify/baseline.json").read_text()
+    stamp = (bl / ".verify/report.json").stat().st_mtime_ns
+    rc2, out2 = call("stop", load("stop_first.json", bl), bl)
+    res.append(
+        (
+            "adapter: a baseline shrink does not trigger another end-of-turn run",
+            rc == 0
+            and shrunk
+            and rc2 == 0
+            and (bl / ".verify/report.json").stat().st_mtime_ns == stamp
+            and '"decision"' not in out2,
+            f"rc={rc} shrunk={shrunk} {out[-200:]} | {out2[-200:]}",
+        )
+    )
     return res
 
 
@@ -1467,16 +2127,23 @@ def main() -> int:
     )
     ap.add_argument("--files", nargs="*", default=[])
     ap.add_argument("--base", default="origin/main")
+    ap.add_argument("--where", choices=["turn", "precommit", "prepush", "ci"], default=None)
+    ap.add_argument("--pushed", nargs="*", default=[], help="commits being pushed (pre-push)")
+    ap.add_argument(
+        "--notice", action="store_true", help="protected mode: report only (direct push to the base branch)"
+    )
     ap.add_argument("--update-baseline", action="store_true")
     ap.add_argument("--approved-by", default=None)
     args = ap.parse_args()
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         if args.mode == "doctor":
             return do_doctor()
         if args.mode == "selftest":
             return do_selftest()
         if args.mode == "protected":
-            return do_protected(args.base)
+            return do_protected(args.base, args.notice)
         if args.mode == "guard":
             return do_guard(args.files)
         if args.mode == "fingerprint":
@@ -1501,6 +2168,9 @@ def main() -> int:
             print(f"baseline written: {len(allf)} findings")
             return 0
         return do_checks(args.mode, args, cfg)
+    except KeyboardInterrupt:
+        print("Cancelled: not verified", file=sys.stderr, flush=True)
+        return 130  # no cache entry, no baseline write, no report: children were killed by run_cmd
     except HarnessError as exc:
         print(f"HARNESS ERROR: {exc}", file=sys.stderr)
         VDIR.mkdir(exist_ok=True)

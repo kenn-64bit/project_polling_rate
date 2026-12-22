@@ -13,6 +13,79 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Protected paths are judged by the BASE branch's verifier, so a pull request cannot disable its own check.
+  # It is a separate job: a protected change must not hide the lint, test and self-test results below.
+  protected-paths:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      needs_human: ${{ steps.check.outputs.needs_human }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0 # the merge base with the base branch is needed
+          persist-credentials: false
+
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Protected paths
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: origin/${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          needs_human=false
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            if git cat-file -e "${BASE_REF}:tools/verify/verify.py" 2>/dev/null; then
+              mkdir -p "${RUNNER_TEMP}/base"
+              git archive "${BASE_REF}" tools/verify | tar -x -C "${RUNNER_TEMP}/base"
+              rc=0
+              VERIFY_ROOT="${GITHUB_WORKSPACE}" VERIFY_CONFIG="${RUNNER_TEMP}/base/tools/verify/config.json" \
+                python3 "${RUNNER_TEMP}/base/tools/verify/verify.py" --mode protected --base "${BASE_REF}" || rc=$?
+              if [ "${rc}" -eq 4 ]; then needs_human=true; elif [ "${rc}" -ne 0 ]; then exit "${rc}"; fi
+            else
+              echo "SKIP protected-path: the base branch has no tools/verify/verify.py yet (bootstrap pull request)"
+            fi
+          else
+            # A direct push to the base branch (the solo maintainer's normal flow): a notice, never a failure.
+            if git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+              python3 tools/verify/verify.py --mode protected --notice --base "${PUSH_BEFORE}"
+            else
+              echo "NOTICE protected-path: no previous commit to compare with (new branch or forced push)"
+            fi
+          fi
+          echo "needs_human=${needs_human}" >> "$GITHUB_OUTPUT"
+
+  # A person approves the current commit here. In GitHub: Settings > Environments > protected-change-approval >
+  # add yourself under "Required reviewers" and turn OFF "Prevent self-review" (a solo maintainer reviews their own change).
+  # Until the environment has a required reviewer, GitHub approves this job automatically.
+  approve-protected:
+    needs: protected-paths
+    if: needs.protected-paths.outputs.needs_human == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: protected-change-approval
+    steps:
+      - run: echo "A person approved the protected-path change in ${GITHUB_SHA}"
+
+  # Make THIS job the required status check ("protected-gate"); it is green when nothing protected changed,
+  # when the only change is a baseline shrink, or when a person approved the commit.
+  protected-gate:
+    needs: [protected-paths, approve-protected]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CHECK: ${{ needs.protected-paths.result }}
+      APPROVAL: ${{ needs.approve-protected.result }}
+    steps:
+      - run: |
+          echo "protected-paths=${CHECK} approve-protected=${APPROVAL}"
+          [ "${CHECK}" = "success" ] && { [ "${APPROVAL}" = "success" ] || [ "${APPROVAL}" = "skipped" ]; }
+
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -42,22 +115,8 @@ jobs:
           unzip -q godot.zip -d "${RUNNER_TEMP}/godot"
           echo "GODOT_BIN=${RUNNER_TEMP}/godot/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
 
-      - name: Protected paths (base branch's verifier and config)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: origin/${{ github.base_ref }}
-        run: |
-          if git cat-file -e "${BASE_REF}:tools/verify/verify.py" 2>/dev/null; then
-            mkdir -p "${RUNNER_TEMP}/base"
-            git archive "${BASE_REF}" tools/verify | tar -x -C "${RUNNER_TEMP}/base"
-            VERIFY_ROOT="${GITHUB_WORKSPACE}" VERIFY_CONFIG="${RUNNER_TEMP}/base/tools/verify/config.json" \
-              python3 "${RUNNER_TEMP}/base/tools/verify/verify.py" --mode protected --base "${BASE_REF}"
-          else
-            echo "SKIP protected-path: the base branch has no tools/verify/verify.py yet (bootstrap pull request)"
-          fi
-
       - name: Full verification
-        run: python3 tools/verify/verify.py --mode full
+        run: python3 tools/verify/verify.py --mode full --where ci
 
       - name: Harness self-test
         run: python3 tools/verify/verify.py --mode selftest

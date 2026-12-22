@@ -102,14 +102,45 @@ class BaselineTests(unittest.TestCase):
 
 
 class ExitCodeTests(unittest.TestCase):
-    def test_error_beats_fail_and_skip_is_not_pass_or_fail(self) -> None:
+    def test_skip_is_neither_pass_nor_fail_and_the_first_of_1_3_4_wins(self) -> None:
         run = verify.Run()
         run.add("a", "SKIP", "n/a")
         self.assertEqual(run.exit_code(), 0)
-        run.add("b", "FAIL")
-        self.assertEqual(run.exit_code(), 1)
+        run.add("h", "NEEDS HUMAN")
+        self.assertEqual(run.exit_code(), 4)
         run.add("c", "ERROR")
         self.assertEqual(run.exit_code(), 3)
+        run.add("b", "FAIL")
+        self.assertEqual(run.exit_code(), 1)
+
+
+class BaselineChangeTests(unittest.TestCase):
+    OLD = '{"approved_by": "me", "gdlint|a.gd|x": 2, "gdlint|b.gd|y": 1}'
+
+    def ok(self, new: str | None, old: str | None = None) -> bool:
+        return verify.baseline_change_ok(self.OLD if old is None else old, new)[0]
+
+    def test_shrinking_is_accepted(self) -> None:
+        self.assertTrue(self.ok('{"approved_by": "me", "gdlint|a.gd|x": 1}'))
+        self.assertTrue(self.ok('{"approved_by": "me"}'))
+        self.assertTrue(self.ok(self.OLD))  # unchanged, reordered or reformatted is not a change in content
+        self.assertTrue(self.ok(None))  # deleting the file is an empty baseline
+
+    def test_everything_else_needs_a_human(self) -> None:
+        self.assertFalse(self.ok('{"approved_by": "me", "gdlint|a.gd|x": 3}'), "raised count")
+        self.assertFalse(self.ok('{"approved_by": "me", "gdlint|c.gd|z": 1}'), "new key")
+        self.assertFalse(self.ok('{"approved_by": "you", "gdlint|a.gd|x": 1}'), "approved_by changed")
+        self.assertFalse(self.ok('{"gdlint|a.gd|x": 1}'), "approved_by removed")
+        self.assertFalse(self.ok('{"approved_by": "me", "gdlint|a.gd|x": 1, "gdlint|a.gd|x": 1}'), "duplicate key")
+        self.assertFalse(self.ok("{"), "invalid JSON")
+        self.assertFalse(self.ok('{"approved_by": "me", "gdlint|a.gd|x": true}'), "not a count")
+        self.assertFalse(verify.baseline_change_ok(None, self.OLD)[0], "first-time baseline")
+
+
+class ShellQuotingTests(unittest.TestCase):
+    def test_paths_with_spaces_and_metacharacters_stay_one_word(self) -> None:
+        self.assertEqual(verify._dq("evals/my notes.md"), '"evals/my notes.md"')
+        self.assertEqual(verify._dq('a"b$c`d'), '"a\\"b\\$c\\`d"')
 
 
 if __name__ == "__main__":

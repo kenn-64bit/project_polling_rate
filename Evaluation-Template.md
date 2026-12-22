@@ -1,4 +1,4 @@
-# System Bootstrap Prompt: Agent-Neutral Verification & Evals Harness (v2)
+# System Bootstrap Prompt: Agent-Neutral Verification & Evals Harness (v2.2)
 
 You are setting up an automated verification pipeline for this repository. It must work the same way whichever coding agent, or human, makes the change.
 
@@ -22,7 +22,7 @@ llm_eval_budget_usd: 0      # maximum per run; 0 = build the runner, make no pai
 protected_paths:
   - specs/**
   - evals/**
-  - tools/verify/**
+  - tools/verify/**         # baseline.json has its own rule: see "Baseline" in Section 2
   - .claude/settings.json
   - .codex/**
   - .cursor/hooks.json
@@ -37,10 +37,11 @@ protected_paths:
 1. **Inspect before writing.** Report the detected stack, existing configs, existing hooks, existing CI, and the agents in use. State each assumption.
 2. **Merge, never overwrite.** Preserve existing instruction files, linter configs, hooks and workflows. If a merge would change existing behavior, stop and ask.
 3. **Use what is there.** Prefer the repository's current tools. Ask before you add a dependency.
-4. **Never report a check that did not run as a pass.** The only statuses are `PASS`, `FAIL`, `SKIP` (does not apply, with a reason) and `ERROR` (should have run but could not).
+4. **Never report a check that did not run as a pass.** The only statuses are `PASS`, `FAIL`, `SKIP` (does not apply, with a reason), `ERROR` (should have run but could not) and `NEEDS HUMAN` (only a person can clear it, such as a protected-path change).
 5. **Do not weaken a check to make it pass.** If a check looks wrong, report it with evidence and leave it in place.
 6. **Turn the guard on last.** Protected paths include files you must create, so activate the protection only after the harness passes its self-test.
-7. **Check current docs before writing an adapter.** Agent hook formats change. If the official docs disagree with Section 3, follow the docs and report the difference.
+7. **The harness must not trip its own guard.** Any tracked file that the harness writes needs an explicit rule for which changes the guard accepts, and a self-test for that rule.
+8. **Check current docs before writing an adapter.** Agent hook formats change. If the official docs disagree with Section 3, follow the docs and report the difference.
 
 ---
 
@@ -68,7 +69,7 @@ Build `tools/verify/verify.py` using only the Python 3 standard library. It must
 | `--mode doctor` | Lists each tool as found, missing, or not needed | Setup | 5 s |
 | `--mode selftest` | Section 7 | Setup and CI | 2 min |
 
-**Full-mode stages.** Stop at the first failing stage, but report every failure within it.
+**Full-mode stages.** Stop at the first stage with a `FAIL` or `ERROR`, but report every failure within it. A `NEEDS HUMAN` finding does not stop the run: continue through the remaining stages, so the user knows whether the rest of the work passes.
 
 1. Protected-path and anti-cheat checks
 2. Spec extraction, if specs exist
@@ -85,18 +86,50 @@ Build `tools/verify/verify.py` using only the Python 3 standard library. It must
 - `0`: every applicable check passed. Skips are listed.
 - `1`: a check failed.
 - `3`: harness error, such as a missing required tool, a timeout, or invalid config. This never counts as a pass.
+- `4`: every other check passed, but at least one finding is `NEEDS HUMAN`. This never counts as a pass.
+
+If several apply, return the first of `1`, `3`, `4`.
 
 **Output.** Print one line per finding to `stderr`: `path:line: [check-id] problem. Fix: hint`. Show at most 30 findings, then the total. Write full results to `.verify/report.json`.
+
+Start every failure report with the absolute path of the repository root, because the user may have several projects or worktrees open. For each `NEEDS HUMAN` finding, also print commands the user can paste from any folder. Fill in the real paths:
+
+```text
+NEEDS HUMAN in /abs/path/to/repo
+  specs/login.md: [protected-path] protected path changed
+  Review:  git -C "/abs/path/to/repo" --no-pager diff HEAD -- "specs/login.md"
+  Accept:  cd "/abs/path/to/repo" && git add -- "specs/login.md" && ALLOW_SPEC_EDIT=1 git commit
+  Discard: git -C "/abs/path/to/repo" restore --staged --worktree -- "specs/login.md"
+```
+
+Adjust the commands when the file is new or deleted, and for the user's shell.
 
 **Reliability**
 
 - Give every subprocess a timeout and kill its child processes when it expires.
+- Show progress on `stderr`, flushed immediately: each stage name when it starts, its result and time when it ends, and a `still running` line every 15 seconds. A silent check looks stuck, and people cancel it.
+- On Ctrl+C, stop all child processes, print `Cancelled: not verified`, and exit `130` without a traceback. Do not cache a result or write the baseline.
 - Pass commands as argument lists. Never build a shell string from a file name.
 - Reject paths that resolve outside the repository.
-- Cache passing results by a hash of the file contents, config, lockfiles and tool versions. Use a lock so two hooks cannot run the same work at once.
+- Cache passing results by a hash of the file contents, config, lockfiles and tool versions. Use a lock so two hooks cannot run the same work at once. `pre-push` may reuse a full pass only if the working tree is clean and the commit being pushed, config, lockfiles and tool versions are identical to that run. Otherwise it runs in full.
 - Ignore `.verify/` in git.
 
-**Existing failures.** If the repository already fails, record those findings in `tools/verify/baseline.json` and block only new ones. The baseline may shrink automatically. It may grow only with human approval.
+**Protected-path check.** What it compares depends on where it runs:
+
+| Where | Compares | A protected change gives |
+|---|---|---|
+| End of turn | Working tree, index and untracked files with `HEAD` | `NEEDS HUMAN` |
+| `pre-commit` | Index with `HEAD` | `NEEDS HUMAN`, unless a person set `ALLOW_SPEC_EDIT=1` |
+| `pre-push` | Commits being pushed with the merge base | A notice only, because the change was already accepted at commit |
+| CI | The pull request with the merge base | Needs human approval: see Section 4 |
+
+**Baseline.** If the repository already fails, record those findings in `tools/verify/baseline.json` as finding keys with counts, and block only new ones.
+
+- **Shrinking is allowed.** The protected-path check accepts a baseline change when every key in the new version exists in the old version with an equal or lower count, and nothing else in the file changed. Compare parsed JSON, not diff lines. Deleting the file counts as an empty baseline.
+- **Anything else is `NEEDS HUMAN`:** a new key, a higher count, a duplicate key, invalid JSON, or a first-time baseline.
+- **Only a local `--mode full` run may write the shrink.** Remove an entry only if its check ran to completion on that file, or the file was deleted. Never shrink after a `SKIP`, `ERROR` or timeout, in `fast` or `staged` mode, or in CI.
+- **Tell the user.** Print `baseline shrunk by N entries; include tools/verify/baseline.json in the next commit`. The shrink alone must not trigger another end-of-turn run.
+- **Agents still may not edit the file directly.** The "before" hook blocks that. This rule covers only the content check.
 
 ### Linters
 
@@ -124,11 +157,11 @@ Build `tools/verify/hook_adapter.py --agent <name> --event <before|after|stop>`.
 
 **Behavior by event**
 
-- **before:** Block edits to protected paths. Print the reason to `stderr` and exit `2`.
+- **before:** Block edits to protected paths, including `baseline.json`. Where shell commands can be inspected, also block ones that set `ALLOW_SPEC_EDIT` or use `--no-verify`. Print the reason to `stderr` and exit `2`.
 - **after:** Run `--mode fast` on the edited files and return the findings to the agent. The edit has already happened, so this gives feedback and does not undo anything.
-- **stop:** Run `--mode full` if files changed since the last pass. If nothing changed, exit immediately. On failure, ask the agent to continue and include the findings.
+- **stop:** Run `--mode full` if files changed since the last pass. If nothing changed, exit immediately. On exit `1`, ask the agent to continue and include the findings. On exit `3`, do the same only if the agent can fix the cause. On exit `4`, do not ask it to retry: let it stop, and show the user the `NEEDS HUMAN` report once.
 
-**Known formats** (checked December 2026; confirm under Ground Rule 7)
+**Known formats** (checked December 2026; confirm under Ground Rule 8)
 
 | Agent | Config file | Events: before / after / stop | How to return "after" findings | How to continue at "stop" |
 |---|---|---|---|---|
@@ -145,20 +178,21 @@ Build `tools/verify/hook_adapter.py --agent <name> --event <before|after|stop>`.
 - **Copilot:** Exit `2` is only a warning outside a few events. The default timeout is 30 seconds, and a timed-out hook lets the action through. Set the timeout explicitly.
 - **Cursor:** Hook failures let the action through by default. Set `failClosed: true` on the "before" hook.
 - **Double runs:** Some agents also read `.claude/settings.json`. The core's cache and lock must make a second run harmless.
-- **Shell edits:** An agent can change a file through a shell command and bypass an edit hook. Compare protected files with the last approved commit at "stop", at commit, and in CI.
+- **Shell edits:** An agent can change a file through a shell command and bypass an edit hook. The protected-path check in Section 2 catches this at "stop", at commit, and in CI.
 
-**Loop limit.** Read `stop_hook_active` or the agent's equivalent. After 3 attempts with the same findings, let the agent stop and tell the user `NOT VERIFIED`, with the remaining failures. Git hooks and CI still block the change.
+**Loop limit.** Read `stop_hook_active` or the agent's equivalent. This limit is for failures the agent can fix. After 3 attempts with the same findings, let the agent stop and tell the user `NOT VERIFIED`, with the repository path and the remaining failures. Git hooks and CI still block the change.
 
 **Any other agent.** If it has hooks, add one adapter mapping and one test fixture. If it does not, use `AGENTS.md`, git hooks and CI. Do not claim that hooks protect an agent when none are installed.
 
 ## 4. UNIVERSAL ENFORCEMENT (git hooks + CI)
 
 1. **Git hooks:** Create `.githooks/pre-commit` (`--mode staged`) and `.githooks/pre-push` (`--mode full`), plus a setup command that sets `core.hooksPath`. If the repository already has a hook manager, add to it instead.
-2. **CI:** Run `--mode full` and `--mode selftest` on every pull request, from a clean checkout with enough git history to find the merge base. Pin tool and action versions. Use read-only permissions.
+2. **CI:** Run `--mode full` and `--mode selftest` on every pull request and every push to the base branch, from a clean checkout with enough git history to find the merge base. Pin tool and action versions. Use read-only permissions.
 3. **CI is the authority.** Local hooks can be bypassed with `--no-verify`, so nothing may rely on them alone.
-4. **Protected paths:** Add them to `CODEOWNERS`. In CI, run the protected-path check from the base branch's copy of the verifier, so a pull request cannot disable its own check.
-5. **Human override:** A person may start their agent with `ALLOW_SPEC_EDIT=1` to permit protected edits locally. An agent must never set it. It has no effect in CI, where code-owner approval is required.
-6. **Tell the user what only they can do:** make the CI check required, require code-owner review, and approve hook trust prompts.
+4. **Protected paths:** Add them to `CODEOWNERS`. In CI, run the protected-path check from the base branch's copy of the verifier, so a pull request cannot disable its own check. Make it a separate job, so a protected change does not hide the other results. It passes when there are no protected changes, when the only one is a baseline shrink, or when a person has approved the current commit. That approval is a code-owner review or, for a solo maintainer who cannot approve their own pull request, a manual approval step that agents cannot trigger.
+5. **Human override:** A person may set `ALLOW_SPEC_EDIT=1` for a single command, such as `ALLOW_SPEC_EDIT=1 git commit`, or start their agent with it to permit protected edits for one session. The "before" hook, the end-of-turn check and `pre-commit` must all honor it. It clears only protected-path findings. It must not go in a shell profile or `.env` file, and an agent must never set it. It has no effect in CI.
+6. **Direct pushes to the base branch:** If the maintainer pushes straight to it, CI reports protected changes as a notice and still runs every other check. A plain `git push`, including from an editor's sync button, must work without the override.
+7. **Tell the user what only they can do:** make the CI checks required, set up code-owner review or the manual approval step, and approve hook trust prompts.
 
 ## 5. FORMAL VERIFICATION (optional, auto-detected)
 
@@ -239,9 +273,15 @@ Build `evals/agents/` to compare agents or instruction changes on this repositor
 A clean dry run proves nothing, because a verifier that checks nothing also exits cleanly. `--mode selftest` must work in a temporary copy, never in the working tree, and confirm that:
 
 1. A clean copy passes.
-2. Each planted fault fails with the expected check ID: a lint error, a type error, a failing test, an unexplained suppression, a protected-file edit, and a missing required tool. If specs exist, add a `sorry` and a violated TLA+ invariant.
+2. Each planted fault fails with the expected check ID: a lint error, a type error, a failing test, an unexplained suppression, and a missing required tool. A protected-file edit gives exit `4`, and the later stages still run. If specs exist, add a `sorry` and a violated TLA+ invariant.
 3. Untracked, renamed and deleted files are detected, as are paths containing spaces.
-4. Each installed adapter returns the right output for saved sample payloads: allowed edit, blocked edit, failed check, and repeated stop.
+4. Each installed adapter returns the right output for saved sample payloads: allowed edit, blocked edit, failed check, repeated stop, and a `NEEDS HUMAN` result that lets the agent stop on the first attempt.
+5. **Baseline round trip:** Fix a baselined failure and run `--mode full`. The baseline shrinks, the run exits `0`, a second run changes nothing, and `pre-commit` accepts the file without an override.
+6. **Baseline tampering:** An added key, a raised count, and invalid JSON each give `NEEDS HUMAN`. A failed or skipped linter leaves the baseline unchanged.
+7. **Override:** A protected edit is blocked at `pre-commit`, accepted with `ALLOW_SPEC_EDIT=1`, and not blocked again at `pre-push`. The override does not hide a planted lint error.
+8. **Messages:** A `NEEDS HUMAN` report names the correct repository root when run from another folder, and its commands work with paths containing spaces.
+9. **Progress and cancel:** A slow check prints its stage name at once and a `still running` line. An interrupt exits `130` with no traceback, leaves no child process running, and changes neither the cache nor the baseline.
+10. **Push reuse:** `pre-push` reuses an identical full pass, and runs in full after any change to the commit, config, lockfiles, tool versions or working tree.
 
 ---
 
@@ -264,8 +304,42 @@ Do not commit or push unless asked. End with a short report containing:
 
 - The files created and changed
 - The actual output of `doctor`, `selftest` and `full`
-- Every `SKIP` and `ERROR`, with its reason
+- Every `SKIP`, `ERROR` and `NEEDS HUMAN`, with its reason
 - A table of each agent in use: hooks installed and tested, hooks installed but not tested live, or git and CI only
 - The steps only a human can do
 
 If anything failed or was not run, say so first.
+
+---
+
+## UPGRADING AN EXISTING HARNESS (v2 or v2.1)
+
+Use this section instead of the build order when `tools/verify/verify.py` already exists. The verifier is protected, so a person must start the agent, or the editor it runs in, with `ALLOW_SPEC_EDIT=1`.
+
+1. If the working tree has changes other than this document, stop and tell the user.
+2. Compare the installed harness, git hooks, agent hooks, CI and `CODEOWNERS` with this document. Show a short table: requirement, current behavior, change needed. Continue unless something conflicts.
+3. Do not rebuild the harness, regenerate or hand-edit the baseline, change product code, or weaken any check.
+4. Add self-test cases 4 to 10 from Section 7 first, and show which ones fail.
+5. Fix what is missing: the baseline rule, `NEEDS HUMAN` with exit `4`, the comparison table, the override, the messages, progress and cancel, push reuse, and the CI rules.
+6. Run `--mode doctor`, `--mode selftest` and `--mode full`, and show the actual output. Before the commit, `NEEDS HUMAN` for the harness files themselves is expected. Any other failure is not.
+7. Do not commit or push. List every changed file, and give the user the exact commands to do both.
+8. Remind the user to end the `ALLOW_SPEC_EDIT=1` session, including the editor if they started it that way.
+
+## CHANGELOG
+
+**v2.2**
+
+- Fixed: long checks printed nothing, so they looked stuck and were cancelled.
+- Fixed: Ctrl+C printed a traceback.
+- Fixed: `pre-push` repeated a full check that had just passed.
+- Clarified: direct pushes to the base branch, and pushes from an editor, work without the override.
+- Expanded: the upgrade section now covers v2 and v2.1.
+
+**v2.1**
+
+- Fixed: the harness shrank `baseline.json`, then its own guard blocked the change.
+- Fixed: the agent retried 3 times on a finding only a person could clear.
+- Fixed: a protected-path finding stopped the run before lint, tests and other stages.
+- Fixed: an accepted protected change could be blocked again at `pre-push`, and had no defined way to pass CI.
+- Fixed: messages did not name the repository or give the exact command to run.
+- Added: self-tests for each of these, and upgrade steps for v2 repositories.
